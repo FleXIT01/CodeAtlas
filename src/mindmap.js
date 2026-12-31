@@ -37,6 +37,7 @@ export class MindMap {
     this.collapsed = new Set();
     this.query = '';
     this.hasMatch = new Map(); // path -> true, wenn im Teilbaum ein Treffer liegt
+    this._selectedPath = null;
     this.view = { x: 24, y: 24, k: 1 };
     this.pointers = new Map(); // aktive Touch-/Maus-Pointer
     this.pinch = null;
@@ -56,6 +57,7 @@ export class MindMap {
     this.root = root;
     this.byPath = new Map();
     this.collapsed = new Set();
+    this._selectedPath = root ? root.path : null;
     const index = (n) => {
       this.byPath.set(n.path, n);
       if (n.children) n.children.forEach(index);
@@ -213,13 +215,17 @@ export class MindMap {
         else g.classList.add('dim');
       }
 
+      // Tastatur-Auswahl übernehmen.
+      if (node.path === this._selectedPath) g.classList.add('selected');
+
       this.nodeLayer.appendChild(g);
     }
     this._applyView();
   }
 
-  /** Markiert einen Datei-Knoten als ausgewählt (z. B. nach Klick ins Panel). */
+  /** Markiert einen Knoten als ausgewählt (Maus-Klick oder Tastatur). */
   select(path) {
+    this._selectedPath = path || null;
     for (const g of this.nodeLayer.querySelectorAll('g.node.selected')) {
       g.classList.remove('selected');
     }
@@ -227,6 +233,108 @@ export class MindMap {
       const g = this.nodeLayer.querySelector(`g.node[data-path="${CSS.escape(path)}"]`);
       if (g) g.classList.add('selected');
     }
+  }
+
+  // --- Tastatur-Navigation ----------------------------------------------------
+
+  /**
+   * Behandelt Pfeiltasten/Enter/+/- für die Baum-Navigation.
+   * Gibt true zurück, wenn die Taste verarbeitet wurde.
+   */
+  handleKey(e) {
+    if (!this.root || !this._nodes || this._nodes.length === 0) return false;
+    const keys = ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Enter', '+', '-', '='];
+    if (!keys.includes(e.key)) return false;
+    e.preventDefault();
+
+    const nodes = this._nodes;
+    const idx = nodes.findIndex((n) => n.path === this._selectedPath);
+    let node = idx >= 0 ? nodes[idx] : null;
+
+    switch (e.key) {
+      case 'ArrowDown':
+        node = node ? nodes[Math.min(idx + 1, nodes.length - 1)] : nodes[0];
+        break;
+      case 'ArrowUp':
+        node = node ? nodes[Math.max(idx - 1, 0)] : nodes[nodes.length - 1];
+        break;
+      case 'ArrowRight':
+        if (node && node.type === 'tree' && !this._isOpen(node)) {
+          this.collapsed.delete(node.path);
+          this.render();
+        } else if (node && node.type === 'tree' && node.children && node.children.length) {
+          node = node.children[0]; // erstes Kind ist der nächste sichtbare Knoten
+        }
+        break;
+      case 'ArrowLeft':
+        if (node && node.type === 'tree' && this._isOpen(node)) {
+          this.collapsed.add(node.path);
+          this.render();
+        } else if (node && node.parent && node.parent.path) {
+          node = node.parent;
+        }
+        break;
+      case 'Enter':
+        if (node) this._activate(node);
+        return true;
+      case '+':
+      case '=':
+        this.zoomBy(1.3);
+        return true;
+      case '-':
+        this.zoomBy(1 / 1.3);
+        return true;
+    }
+
+    if (node) {
+      this.select(node.path);
+      this._ensureVisible(node);
+    }
+    return true;
+  }
+
+  /** Aktiviert einen Knoten wie ein Klick: Ordner toggeln, Datei öffnen. */
+  _activate(node) {
+    if (node.type === 'tree') {
+      if (this.collapsed.has(node.path)) this.collapsed.delete(node.path);
+      else this.collapsed.add(node.path);
+      this.render();
+      this.select(node.path);
+    } else {
+      this.select(node.path);
+      this.onFileClick(node);
+    }
+  }
+
+  /** Scrollt/Pannt die Ansicht minimal, sodass der Knoten sichtbar ist. */
+  _ensureVisible(node) {
+    const rect = this.svg.getBoundingClientRect();
+    const sx = node._x * this.view.k + this.view.x;
+    const sy = node._y * this.view.k + this.view.y;
+    const marginL = 40;
+    const marginR = 120;
+    const marginT = 70;
+    const marginB = 40;
+    if (sx < rect.left + marginL) this.view.x += rect.left + marginL - sx;
+    else if (sx > rect.right - marginR) this.view.x -= sx - (rect.right - marginR);
+    if (sy < rect.top + marginT) this.view.y += rect.top + marginT - sy;
+    else if (sy > rect.bottom - marginB) this.view.y -= sy - (rect.bottom - marginB);
+    this._applyView();
+  }
+
+  /** Inhaltliche Ausdehnung des sichtbaren Baums (für SVG/PNG-Export). */
+  getContentBounds() {
+    if (!this._nodes || this._nodes.length === 0) {
+      return { minX: 0, minY: 0, maxX: 200, maxY: 100 };
+    }
+    const xs = this._nodes.map((n) => n._x);
+    const ys = this._nodes.map((n) => n._y);
+    return {
+      minX: Math.min(...xs),
+      minY: Math.min(...ys),
+      maxX: Math.max(...xs) + 340, // Platz für Labels
+      maxY: Math.max(...ys),
+    };
   }
 
   // --- Zoom & Pan -----------------------------------------------------------
@@ -364,6 +472,7 @@ export class MindMap {
       }
       const node = this.byPath.get(g.getAttribute('data-path'));
       if (!node) return;
+      this.select(node.path);
       if (node.type === 'tree') {
         if (this.collapsed.has(node.path)) this.collapsed.delete(node.path);
         else this.collapsed.add(node.path);

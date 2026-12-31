@@ -6,12 +6,16 @@ import {
   fetchRepoTree,
   fetchLanguages,
   fetchFileText,
+  initGithubToken,
+  setGithubToken,
+  hasGithubToken,
 } from './api.js';
 import { buildTree } from './tree.js';
 import { MindMap } from './mindmap.js';
 import { Panel } from './panel.js';
 import { colorOfLanguage } from './linguist.js';
 import { formatBytes } from './format.js';
+import { exportSvgFile, exportPngFile } from './export.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -29,6 +33,13 @@ const els = {
   search: $('search-input'),
   searchCount: $('search-count'),
   repoStats: $('repo-stats'),
+  exportSvg: $('export-svg'),
+  exportPng: $('export-png'),
+  tokenBtn: $('token-btn'),
+  tokenPop: $('token-pop'),
+  tokenInput: $('token-input'),
+  tokenSave: $('token-save'),
+  tokenClear: $('token-clear'),
   zoomIn: $('zoom-in'),
   zoomOut: $('zoom-out'),
   zoomFit: $('zoom-fit'),
@@ -102,6 +113,8 @@ function applyData({ root, languages, truncated }, owner, repo) {
   els.toolbar.hidden = false;
   els.truncateNote.hidden = !truncated;
   els.copyLinkBtn.hidden = false;
+  els.exportSvg.hidden = false;
+  els.exportPng.hidden = false;
   els.input.value = `https://github.com/${owner}/${repo}`;
   els.repoStats.textContent = `${root.fileCount} Dateien · ${formatBytes(root.totalSize)}`;
   mindmap.setData(root);
@@ -214,15 +227,70 @@ document.querySelectorAll('.example-chip').forEach((chip) => {
   });
 });
 
-// Escape: Panel schließen und Suche zurücksetzen.
-window.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape') return;
-  panel.hide();
-  if (els.search.value) {
-    els.search.value = '';
-    els.searchCount.textContent = '';
-    mindmap.setQuery('');
+// --- Optionaler GitHub-Token --------------------------------------------------
+
+initGithubToken();
+
+function refreshTokenBtn() {
+  els.tokenBtn.innerHTML = hasGithubToken() ? '&#128273; Token &#10003;' : '&#128273; Token';
+}
+
+els.tokenBtn.addEventListener('click', () => {
+  els.tokenPop.hidden = !els.tokenPop.hidden;
+  if (!els.tokenPop.hidden) els.tokenInput.focus();
+});
+
+els.tokenSave.addEventListener('click', () => {
+  setGithubToken(els.tokenInput.value.trim());
+  els.tokenInput.value = '';
+  els.tokenPop.hidden = true;
+  refreshTokenBtn();
+});
+
+els.tokenClear.addEventListener('click', () => {
+  setGithubToken('');
+  els.tokenInput.value = '';
+  els.tokenPop.hidden = true;
+  refreshTokenBtn();
+});
+
+refreshTokenBtn();
+
+// --- Export (SVG / PNG der aktuellen Ansicht) ---------------------------------
+
+function currentRepoName() {
+  return currentCtx ? currentCtx.repo : 'repo';
+}
+
+els.exportSvg.addEventListener('click', () => {
+  if (!mindmap.root) return;
+  exportSvgFile(els.svg, mindmap.getContentBounds(), currentRepoName());
+});
+
+els.exportPng.addEventListener('click', async () => {
+  if (!mindmap.root) return;
+  try {
+    await exportPngFile(els.svg, mindmap.getContentBounds(), currentRepoName());
+  } catch (err) {
+    showError(`PNG-Export fehlgeschlagen: ${err.message}`);
   }
+});
+
+// --- Tastatur: Escape schließt Panel/Suche, Pfeile navigieren im Baum ----------
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    panel.hide();
+    if (els.search.value) {
+      els.search.value = '';
+      els.searchCount.textContent = '';
+      mindmap.setQuery('');
+    }
+    return;
+  }
+  const target = e.target;
+  if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+  mindmap.handleKey(e);
 });
 
 window.addEventListener('hashchange', () => {

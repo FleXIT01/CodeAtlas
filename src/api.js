@@ -2,9 +2,35 @@
 // Es wird ausschließlich die öffentliche REST-API ohne Token verwendet.
 
 const API_BASE = 'https://api.github.com';
+const TOKEN_KEY = 'codeatlas:github-token';
 
 // Eigenner Fehlertyp, damit die UI alle Fehlermeldungen freundlich anzeigen kann.
 export class AppError extends Error {}
+
+// Optionaler persönlicher GitHub-Token (nur lokal im Browser gespeichert).
+let githubToken = '';
+
+export function initGithubToken() {
+  try {
+    githubToken = localStorage.getItem(TOKEN_KEY) || '';
+  } catch {
+    githubToken = '';
+  }
+}
+
+export function setGithubToken(token) {
+  githubToken = token || '';
+  try {
+    if (githubToken) localStorage.setItem(TOKEN_KEY, githubToken);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // localStorage nicht verfügbar – Token gilt nur für diese Sitzung
+  }
+}
+
+export function hasGithubToken() {
+  return !!githubToken;
+}
 
 /**
  * Parst verschiedene Eingabeformate zu { owner, repo }:
@@ -39,14 +65,17 @@ export function parseRepoInput(input) {
 // in freundliche deutsche Meldungen um.
 async function githubFetch(url) {
   let res;
+  const headers = { Accept: 'application/vnd.github+json' };
+  if (githubToken) headers.Authorization = `Bearer ${githubToken}`;
   try {
-    res = await fetch(url, {
-      headers: { Accept: 'application/vnd.github+json' },
-    });
+    res = await fetch(url, { headers });
   } catch {
     throw new AppError('Netzwerkfehler – bitte Internetverbindung prüfen.');
   }
 
+  if (res.status === 401) {
+    throw new AppError('GitHub-Token ungültig (401) – bitte Token in den Einstellungen prüfen.');
+  }
   if (res.status === 404) {
     throw new AppError('Repository nicht gefunden (404). Prüfe die URL – oder das Repo ist privat.');
   }

@@ -31,6 +31,17 @@
     </form>
     <div class="header-actions">
       <button id="copy-link-btn" class="ghost-btn" type="button" hidden>&#128279; Link kopieren</button>
+      <button id="export-svg" class="ghost-btn" type="button" hidden title="Aktuelle Ansicht als SVG exportieren">SVG</button>
+      <button id="export-png" class="ghost-btn" type="button" hidden title="Aktuelle Ansicht als PNG exportieren (2x Auflösung)">PNG</button>
+      <button id="token-btn" class="ghost-btn" type="button" title="Optionalen GitHub-Token hinterlegen (höheres Rate-Limit)">&#128273; Token</button>
+    </div>
+    <div id="token-pop" class="token-pop" hidden>
+      <input id="token-input" type="password" placeholder="Personal Access Token (optional)" autocomplete="off" aria-label="GitHub Token" />
+      <div class="token-pop-actions">
+        <button id="token-save" class="primary-btn" type="button">Speichern</button>
+        <button id="token-clear" class="ghost-btn" type="button">Entfernen</button>
+      </div>
+      <p class="muted">Der Token bleibt nur lokal in deinem Browser (localStorage) und wird direkt an api.github.com gesendet. Ohne Token: 60 Anfragen/h, mit Token: 5.000/h.</p>
     </div>
   </header>
 

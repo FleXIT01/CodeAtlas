@@ -13,7 +13,10 @@ CodeAtlas visualisiert **jedes öffentliche GitHub-Repository als interaktive Mi
 - **Seitenpanel:** Klick auf eine Datei zeigt Pfad, Größe, Sprache und – falls es die README ist – die ersten ~30 Zeilen.
 - **Sprach-Statistikbalken** über `GET /repos/{owner}/{repo}/languages`.
 - **Teilbare Links:** „Link kopieren“ kodiert das Repo im Hash, z. B. `#github.com/user/repo` – beim Öffnen wird die Mindmap automatisch geladen.
-- **Fehlerbehandlung:** freundliche Meldungen bei „Repo nicht gefunden (404)“, Rate-Limit (403 mit Reset-Zeit) und privaten Repos.
+- **Optionaler GitHub-Token:** Über „🔑 Token“ kann ein Personal Access Token hinterlegt werden (nur lokal in `localStorage`). Damit gelten 5.000 statt 60 API-Anfragen pro Stunde.
+- **Export:** Die aktuelle Ansicht lässt sich als **SVG** oder **PNG** (2× Auflösung) herunterladen.
+- **Tastatur-Navigation:** `↑`/`↓` zwischen sichtbaren Knoten wechseln, `→` Ordner aufklappen / zum ersten Kind springen, `←` einklappen / zum Elternordner, `Enter` Knoten aktivieren (Ordner toggeln / Datei öffnen), `+`/`-` zoomen, `Esc` schließt Panel und Suche.
+- **Fehlerbehandlung:** freundliche Meldungen bei „Repo nicht gefunden (404)“, Rate-Limit (403 mit Reset-Zeit), ungültigem Token (401) und privaten Repos.
 - **Ladezustand** während des Abrufs; Ergebnisse werden 5 Minuten im Speicher gecacht.
 - **Responsiv:** Mobile-First-CSS; auf kleinen Bildschirmen wird das Seitenpanel zum Bottom Sheet.
 
@@ -51,11 +54,12 @@ src/
   panel.js          # Seitenpanel / Bottom Sheet mit Datei-Details + README-Vorschau
   linguist.js       # Linguist-Farben + regelbasierte Spracherkennung
   format.js         # Byte-Formatierung, HTML-Escaping
+  export.js         # SVG/PNG-Export der Mindmap
   styles.css        # Dark UI, Mobile-First, Bottom Sheet < 768 px
 ```
 
 ## Hinweise
 
-- Ohne GitHub-Token gelten **60 API-Anfragen pro Stunde und IP**. Bei Überschreitung zeigt die App den Reset-Zeitpunkt an.
+- Ohne GitHub-Token gelten **60 API-Anfragen pro Stunde und IP** (mit Token 5.000/h). Bei Überschreitung zeigt die App den Reset-Zeitpunkt an.
 - Sehr große Repos liefert GitHub ggf. gekürzt (`truncated: true`) – darauf weist ein Banner hin.
 - Private Repos sind ohne Token nicht erreichbar und erzeugen eine entsprechende Fehlermeldung.
