@@ -19,6 +19,24 @@ import { exportSvgFile, exportPngFile } from './export.js';
 
 const $ = (id) => document.getElementById(id);
 
+// Interne Fehler (z. B. auf Mobilgeräten) im Toast sichtbar machen,
+// damit sie meldbar sind statt nur in der unzugänglichen Konsole zu landen.
+window.addEventListener('error', (e) => {
+  const toast = $('error-toast');
+  if (toast) {
+    toast.textContent = `Interner Fehler: ${e.message || e.type}`;
+    toast.hidden = false;
+  }
+});
+window.addEventListener('unhandledrejection', (e) => {
+  const toast = $('error-toast');
+  const reason = e.reason && e.reason.message ? e.reason.message : String(e.reason);
+  if (toast) {
+    toast.textContent = `Interner Fehler: ${reason}`;
+    toast.hidden = false;
+  }
+});
+
 const els = {
   form: $('repo-form'),
   input: $('repo-input'),

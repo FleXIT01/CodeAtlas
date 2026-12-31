@@ -42,6 +42,19 @@ npm run build     # Produktions-Build nach dist/
 npm run preview   # Build lokal testen
 ```
 
+## Am Handy testen (wichtig: nicht localhost!)
+
+`localhost` am Handy meint das Handy selbst – deshalb **nicht** `http://localhost:5173` am Smartphone öffnen. Stattdessen:
+
+1. Dev-Server starten: `npm install && npm run dev` – dank `host: true` in `vite.config.js` lauscht Vite automatisch im lokalen Netz (Port 5173).
+2. IP des Entwicklungsrechners ermitteln, z. B. `ipconfig` (Windows) oder `ifconfig` / `ip addr` (Mac/Linux).
+3. Am Handy im **gleichen WLAN** öffnen: `http://<IP-des-Rechners>:5173` (z. B. `http://192.168.1.23:5173`).
+4. Im mobilen Browser **Hard-Reload** (Cache leeren), damit das aktuelle JS-Bundle geladen wird.
+
+Alternative ohne Dev-Server: `npm run build && npm run preview` → am Handy `http://<IP>:4173`.
+
+**Öffentliche URL:** Der Workflow `.github/workflows/deploy.yml` deployt jeden Push auf `main` nach GitHub Pages. Dafür in den Repo-Einstellungen unter *Settings → Pages → Build and deployment → Source* auf **„GitHub Actions“** stellen. Danach ist die App erreichbar unter: <https://FleXIT01.github.io/CodeAtlas/>
+
 ## Projektstruktur
 
 ```

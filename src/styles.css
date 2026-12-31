@@ -27,6 +27,7 @@ body {
   color: var(--text);
   display: flex;
   flex-direction: column;
+  height: 100vh; /* Fallback für ältere Mobile Browser */
   height: 100dvh;
   overflow: hidden;
 }
@@ -402,6 +403,7 @@ button, input, .chip { touch-action: manipulation; }
   top: 0;
   right: 0;
   width: min(380px, 94vw);
+  height: 100vh; /* Fallback */
   height: 100dvh;
   background: var(--bg-soft);
   border-left: 1px solid var(--border);
@@ -486,6 +488,7 @@ button, input, .chip { touch-action: manipulation; }
   font-size: 12px;
   line-height: 1.55;
   overflow: auto;
+  max-height: 46vh; /* Fallback */
   max-height: 46dvh;
   white-space: pre-wrap;
   word-break: break-word;
@@ -514,6 +517,7 @@ button, input, .chip { touch-action: manipulation; }
     right: 0;
     width: 100%;
     height: auto;
+    max-height: 52vh; /* Fallback */
     max-height: 52dvh;
     border-left: none;
     border-top: 1px solid var(--border);
@@ -526,7 +530,7 @@ button, input, .chip { touch-action: manipulation; }
   .panel-handle { display: flex; }
   .panel-content { padding-top: 8px; }
 
-  .preview { max-height: 30dvh; }
+  .preview { max-height: 30vh; max-height: 30dvh; }
 
   .toolbar { top: 8px; left: 8px; right: 8px; }
   .truncate-note { top: 96px; }
