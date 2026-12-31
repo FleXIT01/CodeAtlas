@@ -34,6 +34,9 @@ body {
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .muted { color: var(--muted); }
 
+/* Kein Doppel-Tap-Zoom / 300-ms-Tap-Delay auf Bedienelementen (außer SVG/Panel-Griff). */
+button, input, .chip { touch-action: manipulation; }
+
 /* --- Header ------------------------------------------------------------ */
 
 .app-header {

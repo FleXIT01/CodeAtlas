@@ -41,7 +41,8 @@ export class MindMap {
     this.view = { x: 24, y: 24, k: 1 };
     this.pointers = new Map(); // aktive Touch-/Maus-Pointer
     this.pinch = null;
-    this.dragged = false;
+    this._downTarget = null; // Event-Target des pointerdown (für Tap-Erkennung)
+    this._moved = 0; // akkumulierte Bewegung seit pointerdown
 
     this.viewport = el('g', { class: 'viewport' });
     this.linkLayer = el('g', { class: 'links' });
@@ -372,17 +373,20 @@ export class MindMap {
     const rect = this.svg.getBoundingClientRect();
     const w = rect.width || 800;
     const h = rect.height || 600;
+    // Oben Platz für die Toolbar lassen (auf Mobile höher).
+    const topPad = window.innerWidth <= 768 ? 130 : 70;
+    const availH = Math.max(80, h - topPad);
     const xs = this._nodes.map((n) => n._x);
     const ys = this._nodes.map((n) => n._y);
     const minX = Math.min(...xs);
     const maxX = Math.max(...xs) + 280;
     const minY = Math.min(...ys);
     const maxY = Math.max(...ys);
-    const k = clamp(Math.min(w / (maxX - minX + 60), h / (maxY - minY + 60)), 0.12, 1.2);
+    const k = clamp(Math.min(w / (maxX - minX + 60), availH / (maxY - minY + 40)), 0.12, 1.2);
     this.view = {
       k,
       x: (w - (maxX - minX) * k) / 2 - minX * k,
-      y: (h - (maxY - minY) * k) / 2 - minY * k,
+      y: topPad + (availH - (maxY - minY) * k) / 2 - minY * k,
     };
     this._applyView();
   }
@@ -391,6 +395,9 @@ export class MindMap {
 
   _bindEvents() {
     const svg = this.svg;
+
+    // Long-Press-Kontextmenü auf Touch-Geräten unterdrücken.
+    svg.addEventListener('contextmenu', (e) => e.preventDefault());
 
     // Scroll-Zoom mit der Maus (nicht passiv, damit die Seite nicht scrollt).
     svg.addEventListener(
@@ -405,7 +412,13 @@ export class MindMap {
     svg.addEventListener('pointerdown', (e) => {
       svg.setPointerCapture(e.pointerId);
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      this.dragged = false;
+      if (this.pointers.size === 1) {
+        // Tap-Erkennung: Target und Bewegungsstrecke merken.
+        // (Das click-Event landet wegen setPointerCapture auf dem SVG,
+        //  deshalb werten wir den Tap selbst in pointerup aus.)
+        this._downTarget = e.target;
+        this._moved = 0;
+      }
       if (this.pointers.size === 2) {
         const [a, b] = [...this.pointers.values()];
         this.pinch = {
@@ -425,12 +438,11 @@ export class MindMap {
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
       if (this.pointers.size === 1) {
-        if (Math.abs(dx) + Math.abs(dy) > 0) this.dragged = true;
+        this._moved += Math.abs(dx) + Math.abs(dy);
         this.view.x += dx;
         this.view.y += dy;
         this._applyView();
       } else if (this.pointers.size === 2 && this.pinch) {
-        this.dragged = true;
         const [a, b] = [...this.pointers.values()];
         const dist = Math.hypot(a.x - b.x, a.y - b.y) || 1;
         const cx = (a.x + b.x) / 2;
@@ -453,33 +465,30 @@ export class MindMap {
     });
 
     const endPointer = (e) => {
+      // Tap = wenig Bewegung seit pointerdown → wie ein Klick behandeln.
+      if (this.pointers.size === 1 && this._moved < 8 && this._downTarget) {
+        this._handleTap(this._downTarget);
+      }
       this.pointers.delete(e.pointerId);
       if (this.pointers.size < 2) this.pinch = null;
+      if (this.pointers.size === 0) {
+        this._downTarget = null;
+        this._moved = 0;
+      }
     };
     svg.addEventListener('pointerup', endPointer);
     svg.addEventListener('pointercancel', endPointer);
+  }
 
-    // Klick: Ordner toggeln, Datei öffnen. Nach einem Drag (Pan/Pinch) unterdrücken.
-    svg.addEventListener('click', (e) => {
-      if (this.dragged) {
-        this.dragged = false;
-        return;
-      }
-      const g = e.target.closest ? e.target.closest('g.node') : null;
-      if (!g) {
-        this.onBackgroundClick();
-        return;
-      }
-      const node = this.byPath.get(g.getAttribute('data-path'));
-      if (!node) return;
-      this.select(node.path);
-      if (node.type === 'tree') {
-        if (this.collapsed.has(node.path)) this.collapsed.delete(node.path);
-        else this.collapsed.add(node.path);
-        this.render();
-      } else {
-        this.onFileClick(node);
-      }
-    });
+  /** Tap auf einen Knoten: Ordner toggeln / Datei öffnen; sonst Hintergrund-Tap. */
+  _handleTap(target) {
+    const g = target.closest ? target.closest('g.node') : null;
+    if (!g) {
+      this.onBackgroundClick();
+      return;
+    }
+    const node = this.byPath.get(g.getAttribute('data-path'));
+    if (!node) return;
+    this._activate(node);
   }
 }

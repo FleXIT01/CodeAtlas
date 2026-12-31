@@ -58,6 +58,12 @@ src/
   styles.css        # Dark UI, Mobile-First, Bottom Sheet < 768 px
 ```
 
+## Mobile Bedienung
+
+- **Tippen** klappt Ordner auf/zu bzw. öffnet Datei-Details (Bottom Sheet); der Griff oben am Sheet oder Tippen außerhalb schließt es wieder (Swipe nach unten ebenfalls).
+- **Pinch** zoomt, **Ziehen** verschiebt die Karte.
+- Die App ist als Web-App auf dem Homescreen installierbar (Viewport `viewport-fit=cover`, `theme-color`).
+
 ## Hinweise
 
 - Ohne GitHub-Token gelten **60 API-Anfragen pro Stunde und IP** (mit Token 5.000/h). Bei Überschreitung zeigt die App den Reset-Zeitpunkt an.
