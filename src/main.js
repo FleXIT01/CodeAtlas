@@ -11,6 +11,7 @@ import { buildTree } from './tree.js';
 import { MindMap } from './mindmap.js';
 import { Panel } from './panel.js';
 import { colorOfLanguage } from './linguist.js';
+import { formatBytes } from './format.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -27,6 +28,7 @@ const els = {
   toolbar: $('toolbar'),
   search: $('search-input'),
   searchCount: $('search-count'),
+  repoStats: $('repo-stats'),
   zoomIn: $('zoom-in'),
   zoomOut: $('zoom-out'),
   zoomFit: $('zoom-fit'),
@@ -44,10 +46,15 @@ let currentCtx = null; // { owner, repo } des aktuell geladenen Repos
 
 const panel = new Panel($('panel'), $('panel-content'), $('panel-close'), {
   fetchText: fetchFileText,
+  handleEl: $('panel-handle'),
 });
 
 const mindmap = new MindMap(els.svg, {
-  onFileClick: (node) => panel.show(node, currentCtx),
+  onFileClick: (node) => {
+    mindmap.select(node.path);
+    panel.show(node, currentCtx);
+  },
+  onBackgroundClick: () => panel.hide(),
 });
 
 // --- Laden ---------------------------------------------------------------
@@ -96,6 +103,7 @@ function applyData({ root, languages, truncated }, owner, repo) {
   els.truncateNote.hidden = !truncated;
   els.copyLinkBtn.hidden = false;
   els.input.value = `https://github.com/${owner}/${repo}`;
+  els.repoStats.textContent = `${root.fileCount} Dateien · ${formatBytes(root.totalSize)}`;
   mindmap.setData(root);
   renderLangBar(languages);
 }
@@ -198,6 +206,24 @@ els.zoomIn.addEventListener('click', () => mindmap.zoomBy(1.3));
 els.zoomOut.addEventListener('click', () => mindmap.zoomBy(1 / 1.3));
 els.zoomFit.addEventListener('click', () => mindmap.fit());
 els.copyLinkBtn.addEventListener('click', copyShareLink);
+
+// Beispiel-Chips im Empty State befüllen das Eingabefeld und laden direkt.
+document.querySelectorAll('.example-chip').forEach((chip) => {
+  chip.addEventListener('click', () => {
+    loadRepo(chip.dataset.repo);
+  });
+});
+
+// Escape: Panel schließen und Suche zurücksetzen.
+window.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  panel.hide();
+  if (els.search.value) {
+    els.search.value = '';
+    els.searchCount.textContent = '';
+    mindmap.setQuery('');
+  }
+});
 
 window.addEventListener('hashchange', () => {
   const fromHash = repoFromHash();

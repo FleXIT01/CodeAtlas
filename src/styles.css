@@ -202,6 +202,10 @@ body {
 .mindmap .node.match .meta { fill: #ffd33d; }
 .mindmap .node.dim { opacity: 0.22; }
 
+.mindmap .node.selected text { fill: var(--accent); font-weight: 700; }
+.mindmap .node.selected .dot { stroke: var(--accent); stroke-width: 3; }
+.mindmap .node.selected .folder-icon { fill: var(--accent); }
+
 /* --- Toolbar (Suche + Zoom) ---------------------------------------------- */
 
 .toolbar {
@@ -236,6 +240,8 @@ body {
 
 .search-count { font-size: 12px; color: var(--muted); white-space: nowrap; }
 
+.repo-stats { font-size: 12px; color: var(--muted); white-space: nowrap; }
+
 .zoom-controls { display: flex; gap: 6px; }
 
 /* --- Empty State / Loading / Fehler --------------------------------------- */
@@ -269,6 +275,29 @@ body {
   border-radius: 6px;
   font-size: 13px;
 }
+
+.examples {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 14px 0 4px;
+  font-size: 13px;
+}
+
+.chip {
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-raised);
+  color: var(--accent);
+  font-size: 12.5px;
+  cursor: pointer;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.chip:hover { border-color: var(--accent); background: rgba(88, 166, 255, 0.12); }
 
 .loading {
   position: absolute;
@@ -349,6 +378,22 @@ body {
 
 .panel.open { transform: translateX(0); }
 
+.panel-handle {
+  display: none; /* nur im Bottom-Sheet-Modus sichtbar */
+  justify-content: center;
+  padding: 10px 0 4px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.panel-handle span {
+  display: block;
+  width: 44px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--border);
+}
+
 .panel-close {
   position: absolute;
   top: 10px;
@@ -360,6 +405,8 @@ body {
   line-height: 1;
   cursor: pointer;
   z-index: 2;
+  min-width: 40px;
+  min-height: 40px;
 }
 
 .panel-close:hover { color: var(--text); }
@@ -415,6 +462,14 @@ body {
   .repo-form { flex-basis: 100%; order: 3; }
   .header-actions { margin-left: auto; }
 
+  /* 16px verhindert das automatische iOS-Zoom beim Fokussieren von Inputs. */
+  .repo-form input,
+  .toolbar input[type="search"] { font-size: 16px; }
+
+  .zoom-controls .ghost-btn { min-width: 40px; min-height: 40px; font-size: 16px; }
+
+  .mindmap .node text { font-size: 14px; }
+
   .panel {
     top: auto;
     bottom: 0;
@@ -431,9 +486,16 @@ body {
   }
 
   .panel.open { transform: translateY(0); }
+  .panel-handle { display: flex; }
+  .panel-content { padding-top: 8px; }
 
   .preview { max-height: 30dvh; }
 
   .toolbar { top: 8px; left: 8px; right: 8px; }
   .truncate-note { top: 96px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation: none; }
+  .panel { transition: none; }
 }

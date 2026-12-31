@@ -28,9 +28,10 @@ function truncate(str, max) {
 }
 
 export class MindMap {
-  constructor(svg, { onFileClick } = {}) {
+  constructor(svg, { onFileClick, onBackgroundClick } = {}) {
     this.svg = svg;
     this.onFileClick = onFileClick || (() => {});
+    this.onBackgroundClick = onBackgroundClick || (() => {});
     this.root = null;
     this.byPath = new Map();
     this.collapsed = new Set();
@@ -158,6 +159,30 @@ export class MindMap {
         'data-path': node.path,
       });
 
+      // Native Tooltip mit vollständigem Pfad + Größe.
+      const title = el('title');
+      title.textContent =
+        node.type === 'tree'
+          ? `${node.path || node.name} · ${node.fileCount} Dateien · ${formatBytes(node.totalSize)}`
+          : `${node.path} · ${formatBytes(node.size)}`;
+      g.appendChild(title);
+
+      // Unsichtbare Hitfläche vergrößert das Touch-Ziel (wichtig auf dem Handy).
+      const labelLen = truncate(node.name || 'repo', LABEL_MAX).length;
+      const hitWidth = Math.min(430, 24 + labelLen * 7.2 + (node.type === 'tree' ? 150 : 60));
+      g.appendChild(
+        el('rect', {
+          class: 'hit-area',
+          x: -12,
+          y: -ROW_H / 2 + 4,
+          width: hitWidth,
+          height: ROW_H - 8,
+          fill: '#ffffff',
+          'fill-opacity': '0',
+          'pointer-events': 'all',
+        }),
+      );
+
       if (node.type === 'tree') {
         const open = this._isOpen(node);
         const icon = el('polygon', {
@@ -191,6 +216,17 @@ export class MindMap {
       this.nodeLayer.appendChild(g);
     }
     this._applyView();
+  }
+
+  /** Markiert einen Datei-Knoten als ausgewählt (z. B. nach Klick ins Panel). */
+  select(path) {
+    for (const g of this.nodeLayer.querySelectorAll('g.node.selected')) {
+      g.classList.remove('selected');
+    }
+    if (path) {
+      const g = this.nodeLayer.querySelector(`g.node[data-path="${CSS.escape(path)}"]`);
+      if (g) g.classList.add('selected');
+    }
   }
 
   // --- Zoom & Pan -----------------------------------------------------------
@@ -322,7 +358,10 @@ export class MindMap {
         return;
       }
       const g = e.target.closest ? e.target.closest('g.node') : null;
-      if (!g) return;
+      if (!g) {
+        this.onBackgroundClick();
+        return;
+      }
       const node = this.byPath.get(g.getAttribute('data-path'));
       if (!node) return;
       if (node.type === 'tree') {

@@ -8,11 +8,39 @@ const README_RE = /^readme(\.[a-z0-9]+)?$/i;
 const PREVIEW_LINES = 30;
 
 export class Panel {
-  constructor(asideEl, contentEl, closeBtn, { fetchText } = {}) {
+  constructor(asideEl, contentEl, closeBtn, { fetchText, handleEl } = {}) {
     this.aside = asideEl;
     this.content = contentEl;
     this.fetchText = fetchText || (async () => null);
     closeBtn.addEventListener('click', () => this.hide());
+    if (handleEl) this._bindSwipeDown(handleEl);
+  }
+
+  // Bottom Sheet per Griff nach unten schließen (nur auf schmalen Screens aktiv).
+  _bindSwipeDown(handle) {
+    let startY = 0;
+    let dragging = false;
+
+    handle.addEventListener('pointerdown', (e) => {
+      if (!window.matchMedia('(max-width: 768px)').matches) return;
+      dragging = true;
+      startY = e.clientY;
+      handle.setPointerCapture(e.pointerId);
+    });
+    handle.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dy = Math.max(0, e.clientY - startY);
+      this.aside.style.transform = `translateY(${dy}px)`;
+    });
+    const finish = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      const dy = Math.max(0, e.clientY - startY);
+      this.aside.style.transform = '';
+      if (dy > 90) this.hide();
+    };
+    handle.addEventListener('pointerup', finish);
+    handle.addEventListener('pointercancel', finish);
   }
 
   /** Zeigt die Details zu einem Datei-Knoten an. */
