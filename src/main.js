@@ -61,6 +61,9 @@ const els = {
   zoomIn: $('zoom-in'),
   zoomOut: $('zoom-out'),
   zoomFit: $('zoom-fit'),
+  expandAll: $('expand-all'),
+  collapseAll: $('collapse-all'),
+  breadcrumb: $('breadcrumb'),
   emptyState: $('empty-state'),
   loading: $('loading'),
   truncateNote: $('truncate-note'),
@@ -84,7 +87,43 @@ const mindmap = new MindMap(els.svg, {
     panel.show(node, currentCtx);
   },
   onBackgroundClick: () => panel.hide(),
+  onSelect: (node) => renderBreadcrumb(node),
 });
+
+// Breadcrumb: Pfad des aktuell ausgewählten Knotens, klickbar.
+function renderBreadcrumb(node) {
+  const bc = els.breadcrumb;
+  bc.textContent = '';
+  if (!node || !node.path) {
+    bc.hidden = true;
+    return;
+  }
+  const chain = [];
+  let p = node;
+  while (p && p.path) {
+    chain.unshift(p);
+    p = p.parent;
+  }
+  if (chain.length < 2) {
+    bc.hidden = true;
+    return;
+  }
+  bc.hidden = false;
+  chain.forEach((n, i) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'crumb';
+    btn.textContent = n.name;
+    btn.addEventListener('click', () => mindmap.focusNode(n.path));
+    bc.appendChild(btn);
+    if (i < chain.length - 1) {
+      const sep = document.createElement('span');
+      sep.className = 'crumb-sep';
+      sep.textContent = '/';
+      bc.appendChild(sep);
+    }
+  });
+}
 
 // --- Laden ---------------------------------------------------------------
 
@@ -233,9 +272,19 @@ els.search.addEventListener('input', () => {
   els.searchCount.textContent = els.search.value.trim() ? `${count} Treffer` : '';
 });
 
+// Enter in der Suche: zum nächsten Treffer springen (klappt Elternordner auf).
+els.search.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    mindmap.focusNextMatch();
+  }
+});
+
 els.zoomIn.addEventListener('click', () => mindmap.zoomBy(1.3));
 els.zoomOut.addEventListener('click', () => mindmap.zoomBy(1 / 1.3));
 els.zoomFit.addEventListener('click', () => mindmap.fit());
+els.expandAll.addEventListener('click', () => mindmap.expandAll());
+els.collapseAll.addEventListener('click', () => mindmap.collapseAll());
 els.copyLinkBtn.addEventListener('click', copyShareLink);
 
 // Beispiel-Chips im Empty State befüllen das Eingabefeld und laden direkt.

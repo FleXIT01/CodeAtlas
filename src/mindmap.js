@@ -28,10 +28,11 @@ function truncate(str, max) {
 }
 
 export class MindMap {
-  constructor(svg, { onFileClick, onBackgroundClick } = {}) {
+  constructor(svg, { onFileClick, onBackgroundClick, onSelect } = {}) {
     this.svg = svg;
     this.onFileClick = onFileClick || (() => {});
     this.onBackgroundClick = onBackgroundClick || (() => {});
+    this.onSelect = onSelect || (() => {});
     this.root = null;
     this.byPath = new Map();
     this.collapsed = new Set();
@@ -50,7 +51,16 @@ export class MindMap {
     this.viewport.append(this.linkLayer, this.nodeLayer);
     this.svg.appendChild(this.viewport);
 
+    // Minimap (Übersicht) als Overlay in der Bühne.
+    this.minimapWrap = document.createElement('div');
+    this.minimapWrap.className = 'minimap';
+    this.minimapWrap.hidden = true;
+    this.minimapSvg = el('svg', { class: 'minimap-svg' });
+    this.minimapWrap.appendChild(this.minimapSvg);
+    svg.parentElement.appendChild(this.minimapWrap);
+
     this._bindEvents();
+    this._bindMinimap();
   }
 
   /** Setzt den neuen Wurzelknoten und rendert die Mindmap. */
@@ -65,17 +75,19 @@ export class MindMap {
     };
     if (root) index(root);
 
-    // Sehr große Repos: tiefe Ordner initial einklappen, damit die erste Ansicht flüssig bleibt.
-    if (root && countFiles(root) > 400) {
+    // Große Repos: nur die oberste Ordnerebene aufgeklappt lassen,
+    // damit die erste Ansicht übersichtlich bleibt (Rest per Klick/Tipp aufklappen).
+    if (root && countFiles(root) > 150) {
       const walk = (n, depth) => {
         if (n.type !== 'tree') return;
-        if (depth >= 3) this.collapsed.add(n.path);
+        if (depth >= 2) this.collapsed.add(n.path);
         n.children.forEach((c) => walk(c, depth + 1));
       };
       walk(root, 0);
     }
 
     this.setQuery(this.query);
+    this._layoutAll(); // Positionen des kompletten Baums für die Minimap
     this.render();
     this.fit();
   }
@@ -84,12 +96,16 @@ export class MindMap {
   setQuery(rawQuery) {
     this.query = String(rawQuery || '').trim().toLowerCase();
     this.hasMatch = new Map();
+    this._matchOrder = []; // direkte Treffer in Dokument-Reihenfolge (für „nächster Treffer“)
     let directMatches = 0;
     if (this.root && this.query) {
       // Post-Order: hasMatch[node] = eigener Treffer ODER Treffer in einem Kind.
       const walk = (n) => {
         let match = n.name.toLowerCase().includes(this.query);
-        if (match) directMatches += 1;
+        if (match) {
+          directMatches += 1;
+          this._matchOrder.push(n.path);
+        }
         if (n.children) {
           for (const child of n.children) match = walk(child) || match;
         }
@@ -221,19 +237,174 @@ export class MindMap {
 
       this.nodeLayer.appendChild(g);
     }
+    this._renderMinimap();
     this._applyView();
   }
 
-  /** Markiert einen Knoten als ausgewählt (Maus-Klick oder Tastatur). */
+  /** Markiert einen Knoten als ausgewählt (Maus-Klick, Tap oder Tastatur). */
   select(path) {
     this._selectedPath = path || null;
     for (const g of this.nodeLayer.querySelectorAll('g.node.selected')) {
       g.classList.remove('selected');
     }
-    if (path) {
+    const node = path ? this.byPath.get(path) : null;
+    if (node) {
       const g = this.nodeLayer.querySelector(`g.node[data-path="${CSS.escape(path)}"]`);
       if (g) g.classList.add('selected');
+      this.onSelect(node);
     }
+  }
+
+  /** Klappt alle Ordner auf. */
+  expandAll() {
+    this.collapsed.clear();
+    this.render();
+  }
+
+  /** Klappt alle Ordner (ab Ebene 1) zu – saubere Übersicht bei großen Repos. */
+  collapseAll() {
+    if (!this.root) return;
+    const walk = (n) => {
+      if (n.type !== 'tree') return;
+      if (n.path) this.collapsed.add(n.path);
+      n.children.forEach(walk);
+    };
+    walk(this.root);
+    this.render();
+  }
+
+  /** Selektiert einen Knoten, klappt seine Elternordner auf und scrollt ihn in Sicht. */
+  focusNode(path) {
+    const node = this.byPath.get(path);
+    if (!node) return;
+    let p = node.parent;
+    while (p && p.path) {
+      this.collapsed.delete(p.path);
+      p = p.parent;
+    }
+    this.render();
+    this.select(node.path);
+    this._ensureVisible(node);
+  }
+
+  /** Springt zum nächsten Such-Treffer (Enter in der Suche). */
+  focusNextMatch() {
+    if (!this._matchOrder || this._matchOrder.length === 0) return;
+    const idx = this._matchOrder.indexOf(this._selectedPath);
+    const next = this._matchOrder[(idx + 1) % this._matchOrder.length];
+    this.focusNode(next);
+  }
+
+  // --- Minimap (Übersicht über den kompletten Baum) --------------------------
+
+  /** Layout des kompletten Baums (alles aufgeklappt) nur für die Minimap. */
+  _layoutAll() {
+    if (!this.root) {
+      this._all = [];
+      return;
+    }
+    const nodes = [];
+    let row = 0;
+    const walk = (node, depth) => {
+      node._ax = 16 + depth * INDENT;
+      nodes.push(node);
+      if (node.type === 'tree' && node.children && node.children.length) {
+        const ys = node.children.map((c) => walk(c, depth + 1));
+        node._ay = (ys[0] + ys[ys.length - 1]) / 2;
+      } else {
+        node._ay = row * ROW_H + ROW_H / 2;
+        row += 1;
+      }
+      return node._ay;
+    };
+    walk(this.root, 0);
+    this._all = nodes;
+    const xs = nodes.map((n) => n._ax);
+    const ys = nodes.map((n) => n._ay);
+    this._allBounds = {
+      minX: Math.min(...xs),
+      minY: Math.min(...ys),
+      maxX: Math.max(...xs) + 300,
+      maxY: Math.max(...ys),
+    };
+  }
+
+  _renderMinimap() {
+    if (!this._all || this._all.length === 0 || !this.minimapWrap) return;
+    this.minimapWrap.hidden = false;
+    const rect = this.minimapWrap.getBoundingClientRect();
+    const W = rect.width || 180;
+    const H = rect.height || 120;
+    const pad = 6;
+    const { minX, minY, maxX, maxY } = this._allBounds;
+    const ms = Math.min((W - pad * 2) / (maxX - minX + 40), (H - pad * 2) / (maxY - minY + 40));
+    this._mm = { minX, minY, ms, pad, W, H };
+
+    this.minimapSvg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    this.minimapSvg.textContent = '';
+    const frag = document.createDocumentFragment();
+    for (const n of this._all) {
+      const isDirectMatch = this.query && n.name.toLowerCase().includes(this.query);
+      frag.appendChild(
+        el('rect', {
+          x: pad + (n._ax - minX) * ms,
+          y: pad + (n._ay - minY) * ms,
+          width: n.type === 'tree' ? 3 : 2,
+          height: n.type === 'tree' ? 3 : 2,
+          fill: isDirectMatch ? '#ffd33d' : n.type === 'tree' ? '#8b949e' : colorOfFile(n.name),
+          'fill-opacity': this.query && !this.hasMatch.get(n.path) ? '0.15' : '0.9',
+        }),
+      );
+    }
+    // Viewport-Rechteck der Hauptansicht
+    this.mmViewRect = el('rect', { class: 'mm-view' });
+    frag.appendChild(this.mmViewRect);
+    this.minimapSvg.appendChild(frag);
+    this._updateMinimapView();
+  }
+
+  _updateMinimapView() {
+    if (!this._mm || !this.mmViewRect) return;
+    const { minX, minY, ms, pad } = this._mm;
+    const rect = this.svg.getBoundingClientRect();
+    const wx = (0 - this.view.x) / this.view.k;
+    const wy = (0 - this.view.y) / this.view.k;
+    const ww = (rect.width || 800) / this.view.k;
+    const wh = (rect.height || 600) / this.view.k;
+    this.mmViewRect.setAttribute('x', pad + (wx - minX) * ms);
+    this.mmViewRect.setAttribute('y', pad + (wy - minY) * ms);
+    this.mmViewRect.setAttribute('width', Math.max(4, ww * ms));
+    this.mmViewRect.setAttribute('height', Math.max(4, wh * ms));
+  }
+
+  _bindMinimap() {
+    const wrap = this.minimapWrap;
+    let down = false;
+    const jump = (e) => {
+      if (!this._mm) return;
+      const r = this.minimapSvg.getBoundingClientRect();
+      const { minX, minY, ms, pad } = this._mm;
+      const worldX = minX + (e.clientX - r.left - pad) / ms;
+      const worldY = minY + (e.clientY - r.top - pad) / ms;
+      const rect = this.svg.getBoundingClientRect();
+      this.view.x = (rect.width || 800) / 2 - worldX * this.view.k;
+      this.view.y = (rect.height || 600) / 2 - worldY * this.view.k;
+      this._applyView();
+    };
+    wrap.addEventListener('pointerdown', (e) => {
+      down = true;
+      wrap.setPointerCapture(e.pointerId);
+      jump(e);
+    });
+    wrap.addEventListener('pointermove', (e) => {
+      if (down) jump(e);
+    });
+    const up = (e) => {
+      down = false;
+      if (wrap.hasPointerCapture && down === false) wrap.releasePointerCapture(e.pointerId);
+    };
+    wrap.addEventListener('pointerup', up);
+    wrap.addEventListener('pointercancel', up);
   }
 
   // --- Tastatur-Navigation ----------------------------------------------------
@@ -343,6 +514,7 @@ export class MindMap {
   _applyView() {
     const { x, y, k } = this.view;
     this.viewport.setAttribute('transform', `translate(${x} ${y}) scale(${k})`);
+    this._updateMinimapView();
   }
 
   /** Zoomt um den angegebenen Punkt (in Client-Koordinaten). */

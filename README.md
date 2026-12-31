@@ -9,13 +9,14 @@ CodeAtlas visualisiert **jedes öffentliche GitHub-Repository als interaktive Mi
 - **Farbcodierung** der Dateien nach Sprache mit den GitHub-Linguist-Farben (`.js` gelb, `.py` blau, `.md`, `.json` …).
 - **Metadaten:** Dateigröße neben jeder Datei; Ordner zeigen aggregierte Größe + Anzahl Dateien.
 - **Zoom & Pan:** Mausrad-Zoom, Drag zum Verschieben; auf Touch-Geräten Tippen zum Aufklappen und Pinch zum Zoomen.
-- **Suche/Filter:** hebt passende Dateien/Ordner hervor und klappt deren Elternordner automatisch auf.
+- **Suche/Filter:** hebt passende Dateien/Ordner hervor und klappt deren Elternordner automatisch auf; **Enter** springt zyklisch zum nächsten Treffer.
+- **Große Repos:** ab ~150 Dateien startet die Ansicht mit eingeklappten Unterordnern; **Minimap** (unten rechts) zeigt den Gesamtbaum mit Viewport-Rechteck – Klick/Drag springt direkt zur Stelle; **„Alle auf“ / „Alle zu“** in der Toolbar; **Breadcrumb** oben zeigt den Pfad des ausgewählten Knotens und erlaubt Zurückspringen per Klick.
 - **Seitenpanel:** Klick auf eine Datei zeigt Pfad, Größe, Sprache und – falls es die README ist – die ersten ~30 Zeilen.
 - **Sprach-Statistikbalken** über `GET /repos/{owner}/{repo}/languages`.
 - **Teilbare Links:** „Link kopieren“ kodiert das Repo im Hash, z. B. `#github.com/user/repo` – beim Öffnen wird die Mindmap automatisch geladen.
 - **Optionaler GitHub-Token:** Über „🔑 Token“ kann ein Personal Access Token hinterlegt werden (nur lokal in `localStorage`). Damit gelten 5.000 statt 60 API-Anfragen pro Stunde.
 - **Export:** Die aktuelle Ansicht lässt sich als **SVG** oder **PNG** (2× Auflösung) herunterladen.
-- **Tastatur-Navigation:** `↑`/`↓` zwischen sichtbaren Knoten wechseln, `→` Ordner aufklappen / zum ersten Kind springen, `←` einklappen / zum Elternordner, `Enter` Knoten aktivieren (Ordner toggeln / Datei öffnen), `+`/`-` zoomen, `Esc` schließt Panel und Suche.
+- **Tastatur-Navigation:** `↑`/`↓` zwischen sichtbaren Knoten wechseln, `→` Ordner aufklappen / zum ersten Kind springen, `←` einklappen / zum Elternordner, `Enter` Knoten aktivieren (Ordner toggeln / Datei öffnen; in der Suche: nächster Treffer), `+`/`-` zoomen, `Esc` schließt Panel und Suche.
 - **Fehlerbehandlung:** freundliche Meldungen bei „Repo nicht gefunden (404)“, Rate-Limit (403 mit Reset-Zeit), ungültigem Token (401) und privaten Repos.
 - **Ladezustand** während des Abrufs; Ergebnisse werden 5 Minuten im Speicher gecacht.
 - **Responsiv:** Mobile-First-CSS; auf kleinen Bildschirmen wird das Seitenpanel zum Bottom Sheet.
