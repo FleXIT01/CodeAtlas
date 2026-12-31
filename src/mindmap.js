@@ -1,0 +1,337 @@
+// Interaktive Mindmap als eigenes SVG-Rendering (kein Framework, keine KI).
+// Layout: horizontaler Baum (Wurzel links), Klick klappt Ordner auf/zu,
+// Mausrad = Zoom, Ziehen = Pan, Pinch auf Touch-Geräten = Zoom.
+
+import { colorOfFile } from './linguist.js';
+import { formatBytes } from './format.js';
+import { countFiles } from './tree.js';
+
+const NS = 'http://www.w3.org/2000/svg';
+const ROW_H = 36; // Zeilenhöhe pro Blatt
+const INDENT = 210; // Einrückung pro Ebene
+const LABEL_MAX = 34; // max. Zeichen des Namens in der Anzeige
+const MIN_K = 0.08;
+const MAX_K = 4;
+
+function el(name, attrs = {}) {
+  const node = document.createElementNS(NS, name);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+  return node;
+}
+
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function truncate(str, max) {
+  return str.length > max ? `${str.slice(0, max - 1)}…` : str;
+}
+
+export class MindMap {
+  constructor(svg, { onFileClick } = {}) {
+    this.svg = svg;
+    this.onFileClick = onFileClick || (() => {});
+    this.root = null;
+    this.byPath = new Map();
+    this.collapsed = new Set();
+    this.query = '';
+    this.hasMatch = new Map(); // path -> true, wenn im Teilbaum ein Treffer liegt
+    this.view = { x: 24, y: 24, k: 1 };
+    this.pointers = new Map(); // aktive Touch-/Maus-Pointer
+    this.pinch = null;
+    this.dragged = false;
+
+    this.viewport = el('g', { class: 'viewport' });
+    this.linkLayer = el('g', { class: 'links' });
+    this.nodeLayer = el('g', { class: 'nodes' });
+    this.viewport.append(this.linkLayer, this.nodeLayer);
+    this.svg.appendChild(this.viewport);
+
+    this._bindEvents();
+  }
+
+  /** Setzt den neuen Wurzelknoten und rendert die Mindmap. */
+  setData(root) {
+    this.root = root;
+    this.byPath = new Map();
+    this.collapsed = new Set();
+    const index = (n) => {
+      this.byPath.set(n.path, n);
+      if (n.children) n.children.forEach(index);
+    };
+    if (root) index(root);
+
+    // Sehr große Repos: tiefe Ordner initial einklappen, damit die erste Ansicht flüssig bleibt.
+    if (root && countFiles(root) > 400) {
+      const walk = (n, depth) => {
+        if (n.type !== 'tree') return;
+        if (depth >= 3) this.collapsed.add(n.path);
+        n.children.forEach((c) => walk(c, depth + 1));
+      };
+      walk(root, 0);
+    }
+
+    this.setQuery(this.query);
+    this.render();
+    this.fit();
+  }
+
+  /** Sucht im gesamten Baum; liefert die Anzahl der Treffer. */
+  setQuery(rawQuery) {
+    this.query = String(rawQuery || '').trim().toLowerCase();
+    this.hasMatch = new Map();
+    let directMatches = 0;
+    if (this.root && this.query) {
+      // Post-Order: hasMatch[node] = eigener Treffer ODER Treffer in einem Kind.
+      const walk = (n) => {
+        let match = n.name.toLowerCase().includes(this.query);
+        if (match) directMatches += 1;
+        if (n.children) {
+          for (const child of n.children) match = walk(child) || match;
+        }
+        this.hasMatch.set(n.path, match);
+        return match;
+      };
+      walk(this.root);
+    } else if (this.root) {
+      const walk = (n) => {
+        this.hasMatch.set(n.path, false);
+        if (n.children) n.children.forEach(walk);
+      };
+      walk(this.root);
+    }
+    if (this.root) this.render();
+    return directMatches;
+  }
+
+  /** Ist ein Ordner aktuell aufgeklappt? (Bei aktiver Suche: Ordner mit Treffer immer offen.) */
+  _isOpen(node) {
+    if (this.collapsed.has(node.path)) return !!(this.query && this.hasMatch.get(node.path));
+    return true;
+  }
+
+  // --- Layout ---------------------------------------------------------------
+
+  _layout() {
+    const nodes = [];
+    let row = 0;
+    const walk = (node, depth) => {
+      node._x = 16 + depth * INDENT;
+      nodes.push(node);
+      if (node.type === 'tree' && node.children && node.children.length && this._isOpen(node)) {
+        const childYs = node.children.map((child) => walk(child, depth + 1));
+        // Ordner wird vertikal zentriert zwischen seinen Kindern platziert.
+        node._y = (childYs[0] + childYs[childYs.length - 1]) / 2;
+      } else {
+        node._y = row * ROW_H + ROW_H / 2;
+        row += 1;
+      }
+      return node._y;
+    };
+    if (this.root) walk(this.root, 0);
+    this._nodes = nodes;
+    this._rowCount = row;
+  }
+
+  // --- Rendering ------------------------------------------------------------
+
+  render() {
+    this._layout();
+    this.linkLayer.textContent = '';
+    this.nodeLayer.textContent = '';
+
+    for (const node of this._nodes) {
+      if (node.parent) {
+        const x1 = node.parent._x;
+        const y1 = node.parent._y;
+        const x2 = node._x;
+        const y2 = node._y;
+        const dx = Math.max(40, (x2 - x1) / 2);
+        this.linkLayer.appendChild(
+          el('path', { d: `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}` }),
+        );
+      }
+
+      const g = el('g', {
+        class: `node ${node.type === 'tree' ? 'folder' : 'file'}`,
+        transform: `translate(${node._x}, ${node._y})`,
+        'data-path': node.path,
+      });
+
+      if (node.type === 'tree') {
+        const open = this._isOpen(node);
+        const icon = el('polygon', {
+          class: 'folder-icon',
+          points: '0,-5 0,5 9,0',
+          transform: open ? 'rotate(90 4.5 0)' : '',
+        });
+        g.appendChild(icon);
+        const label = el('text', { x: 18, y: 4 });
+        label.appendChild(document.createTextNode(truncate(node.name || 'repo', LABEL_MAX)));
+        const meta = el('tspan', { class: 'meta' });
+        meta.textContent = `  · ${node.fileCount} Dateien · ${formatBytes(node.totalSize)}`;
+        label.appendChild(meta);
+        g.appendChild(label);
+      } else {
+        g.appendChild(el('circle', { class: 'dot', r: 5, fill: colorOfFile(node.name) }));
+        const label = el('text', { x: 14, y: 4 });
+        label.appendChild(document.createTextNode(truncate(node.name, LABEL_MAX)));
+        const meta = el('tspan', { class: 'meta' });
+        meta.textContent = `  · ${formatBytes(node.size)}`;
+        label.appendChild(meta);
+        g.appendChild(label);
+      }
+
+      // Such-Hervorhebung: Treffer gelb, Nicht-Treffer abgedunkelt.
+      if (this.query) {
+        if (this.hasMatch.get(node.path)) g.classList.add('match');
+        else g.classList.add('dim');
+      }
+
+      this.nodeLayer.appendChild(g);
+    }
+    this._applyView();
+  }
+
+  // --- Zoom & Pan -----------------------------------------------------------
+
+  _applyView() {
+    const { x, y, k } = this.view;
+    this.viewport.setAttribute('transform', `translate(${x} ${y}) scale(${k})`);
+  }
+
+  /** Zoomt um den angegebenen Punkt (in Client-Koordinaten). */
+  _zoomAt(clientX, clientY, factor) {
+    const rect = this.svg.getBoundingClientRect();
+    const px = clientX - rect.left;
+    const py = clientY - rect.top;
+    const k = clamp(this.view.k * factor, MIN_K, MAX_K);
+    const worldX = (px - this.view.x) / this.view.k;
+    const worldY = (py - this.view.y) / this.view.k;
+    this.view = { k, x: px - worldX * k, y: py - worldY * k };
+    this._applyView();
+  }
+
+  _center() {
+    const rect = this.svg.getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  }
+
+  zoomBy(factor) {
+    const c = this._center();
+    this._zoomAt(c.x, c.y, factor);
+  }
+
+  /** Passt die Ansicht so an, dass der gesamte sichtbare Baum in den Viewport passt. */
+  fit() {
+    if (!this._nodes || this._nodes.length === 0) return;
+    const rect = this.svg.getBoundingClientRect();
+    const w = rect.width || 800;
+    const h = rect.height || 600;
+    const xs = this._nodes.map((n) => n._x);
+    const ys = this._nodes.map((n) => n._y);
+    const minX = Math.min(...xs);
+    const maxX = Math.max(...xs) + 280;
+    const minY = Math.min(...ys);
+    const maxY = Math.max(...ys);
+    const k = clamp(Math.min(w / (maxX - minX + 60), h / (maxY - minY + 60)), 0.12, 1.2);
+    this.view = {
+      k,
+      x: (w - (maxX - minX) * k) / 2 - minX * k,
+      y: (h - (maxY - minY) * k) / 2 - minY * k,
+    };
+    this._applyView();
+  }
+
+  // --- Events (Maus + Touch) -------------------------------------------------
+
+  _bindEvents() {
+    const svg = this.svg;
+
+    // Scroll-Zoom mit der Maus (nicht passiv, damit die Seite nicht scrollt).
+    svg.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        this._zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015));
+      },
+      { passive: false },
+    );
+
+    svg.addEventListener('pointerdown', (e) => {
+      svg.setPointerCapture(e.pointerId);
+      this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      this.dragged = false;
+      if (this.pointers.size === 2) {
+        const [a, b] = [...this.pointers.values()];
+        this.pinch = {
+          dist: Math.hypot(a.x - b.x, a.y - b.y) || 1,
+          cx: (a.x + b.x) / 2,
+          cy: (a.y + b.y) / 2,
+          view: { ...this.view },
+        };
+      }
+    });
+
+    svg.addEventListener('pointermove', (e) => {
+      if (!this.pointers.has(e.pointerId)) return;
+      const prev = this.pointers.get(e.pointerId);
+      const dx = e.clientX - prev.x;
+      const dy = e.clientY - prev.y;
+      this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (this.pointers.size === 1) {
+        if (Math.abs(dx) + Math.abs(dy) > 0) this.dragged = true;
+        this.view.x += dx;
+        this.view.y += dy;
+        this._applyView();
+      } else if (this.pointers.size === 2 && this.pinch) {
+        this.dragged = true;
+        const [a, b] = [...this.pointers.values()];
+        const dist = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+        const cx = (a.x + b.x) / 2;
+        const cy = (a.y + b.y) / 2;
+        const rect = svg.getBoundingClientRect();
+        const k = clamp((this.pinch.view.k * dist) / this.pinch.dist, MIN_K, MAX_K);
+        // Weltkoordinaten des ursprünglichen Pinch-Mittelpunkts bestimmen ...
+        const startPx = this.pinch.cx - rect.left;
+        const startPy = this.pinch.cy - rect.top;
+        const worldX = (startPx - this.pinch.view.x) / this.pinch.view.k;
+        const worldY = (startPy - this.pinch.view.y) / this.pinch.view.k;
+        // ... und unter dem aktuellen Mittelpunkt verankern.
+        this.view = {
+          k,
+          x: cx - rect.left - worldX * k,
+          y: cy - rect.top - worldY * k,
+        };
+        this._applyView();
+      }
+    });
+
+    const endPointer = (e) => {
+      this.pointers.delete(e.pointerId);
+      if (this.pointers.size < 2) this.pinch = null;
+    };
+    svg.addEventListener('pointerup', endPointer);
+    svg.addEventListener('pointercancel', endPointer);
+
+    // Klick: Ordner toggeln, Datei öffnen. Nach einem Drag (Pan/Pinch) unterdrücken.
+    svg.addEventListener('click', (e) => {
+      if (this.dragged) {
+        this.dragged = false;
+        return;
+      }
+      const g = e.target.closest ? e.target.closest('g.node') : null;
+      if (!g) return;
+      const node = this.byPath.get(g.getAttribute('data-path'));
+      if (!node) return;
+      if (node.type === 'tree') {
+        if (this.collapsed.has(node.path)) this.collapsed.delete(node.path);
+        else this.collapsed.add(node.path);
+        this.render();
+      } else {
+        this.onFileClick(node);
+      }
+    });
+  }
+}

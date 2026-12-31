@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="description" content="CodeAtlas – jedes öffentliche GitHub-Repository als interaktive Mindmap. Rein regelbasiert, ohne KI." />
+  <title>CodeAtlas – GitHub-Repos als Mindmap</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='40' fill='none' stroke='%2358a6ff' stroke-width='10'/%3E%3Ccircle cx='50' cy='50' r='14' fill='%2358a6ff'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/src/styles.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <svg class="brand-logo" viewBox="0 0 100 100" aria-hidden="true">
+        <circle cx="50" cy="50" r="40" fill="none" stroke="currentColor" stroke-width="10" />
+        <circle cx="50" cy="50" r="14" fill="currentColor" />
+      </svg>
+      <h1>CodeAtlas</h1>
+    </div>
+    <form id="repo-form" class="repo-form" autocomplete="off">
+      <input
+        id="repo-input"
+        type="text"
+        placeholder="https://github.com/user/repo"
+        spellcheck="false"
+        autocomplete="off"
+        aria-label="GitHub-Repository-URL"
+      />
+      <button type="submit" id="load-btn" class="primary-btn">Laden</button>
+    </form>
+    <div class="header-actions">
+      <button id="copy-link-btn" class="ghost-btn" type="button" hidden>&#128279; Link kopieren</button>
+    </div>
+  </header>
+
+  <div id="lang-bar-wrap" class="lang-bar-wrap" hidden>
+    <div id="lang-bar" class="lang-bar" role="img" aria-label="Sprachverteilung"></div>
+    <div id="lang-legend" class="lang-legend"></div>
+  </div>
+
+  <main id="stage" class="stage">
+    <svg id="mindmap" class="mindmap" xmlns="http://www.w3.org/2000/svg" aria-label="Repository-Mindmap"></svg>
+
+    <div id="toolbar" class="toolbar" hidden>
+      <input id="search-input" type="search" placeholder="Dateien &amp; Ordner suchen&hellip;" aria-label="Im Baum suchen" />
+      <span id="search-count" class="search-count"></span>
+      <div class="zoom-controls">
+        <button id="zoom-in" class="ghost-btn" type="button" title="Vergrößern">+</button>
+        <button id="zoom-out" class="ghost-btn" type="button" title="Verkleinern">&minus;</button>
+        <button id="zoom-fit" class="ghost-btn" type="button" title="Ansicht einpassen">Fit</button>
+      </div>
+    </div>
+
+    <div id="empty-state" class="empty-state">
+      <div class="empty-card">
+        <h2>Repository als Mindmap</h2>
+        <p>Füge oben eine GitHub-URL ein, z.&nbsp;B. <code>https://github.com/vitejs/vite</code></p>
+        <p class="muted">100&nbsp;% regelbasiert – kein KI/LLM im Einsatz.</p>
+      </div>
+    </div>
+
+    <div id="loading" class="loading" hidden>
+      <div class="spinner" aria-hidden="true"></div>
+      <p>Lade Repository von der GitHub-API&hellip;</p>
+    </div>
+
+    <div id="truncate-note" class="truncate-note" hidden>
+      Hinweis: GitHub hat den Baum gekürzt (sehr großes Repo) – die Anzeige ist unvollständig.
+    </div>
+
+    <div id="error-toast" class="error-toast" role="alert" hidden></div>
+  </main>
+
+  <aside id="panel" class="panel" hidden aria-label="Dateidetails">
+    <button id="panel-close" class="panel-close" type="button" aria-label="Schließen">&times;</button>
+    <div id="panel-content" class="panel-content"></div>
+  </aside>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

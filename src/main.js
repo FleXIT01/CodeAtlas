@@ -1,0 +1,212 @@
+// Einstiegspunkt: verdrahtet Eingabe, API, Mindmap, Panel, Suche und Hash-Links.
+
+import {
+  AppError,
+  parseRepoInput,
+  fetchRepoTree,
+  fetchLanguages,
+  fetchFileText,
+} from './api.js';
+import { buildTree } from './tree.js';
+import { MindMap } from './mindmap.js';
+import { Panel } from './panel.js';
+import { colorOfLanguage } from './linguist.js';
+
+const $ = (id) => document.getElementById(id);
+
+const els = {
+  form: $('repo-form'),
+  input: $('repo-input'),
+  loadBtn: $('load-btn'),
+  copyLinkBtn: $('copy-link-btn'),
+  langBarWrap: $('lang-bar-wrap'),
+  langBar: $('lang-bar'),
+  langLegend: $('lang-legend'),
+  stage: $('stage'),
+  svg: $('mindmap'),
+  toolbar: $('toolbar'),
+  search: $('search-input'),
+  searchCount: $('search-count'),
+  zoomIn: $('zoom-in'),
+  zoomOut: $('zoom-out'),
+  zoomFit: $('zoom-fit'),
+  emptyState: $('empty-state'),
+  loading: $('loading'),
+  truncateNote: $('truncate-note'),
+  errorToast: $('error-toast'),
+};
+
+// In-Memory-Cache: owner/repo -> { root, languages, truncated, at }
+const cache = new Map();
+const CACHE_TTL_MS = 5 * 60 * 1000;
+
+let currentCtx = null; // { owner, repo } des aktuell geladenen Repos
+
+const panel = new Panel($('panel'), $('panel-content'), $('panel-close'), {
+  fetchText: fetchFileText,
+});
+
+const mindmap = new MindMap(els.svg, {
+  onFileClick: (node) => panel.show(node, currentCtx),
+});
+
+// --- Laden ---------------------------------------------------------------
+
+async function loadRepo(rawInput) {
+  let owner;
+  let repo;
+  try {
+    ({ owner, repo } = parseRepoInput(rawInput));
+  } catch (err) {
+    showError(err.message);
+    return;
+  }
+
+  const key = `${owner}/${repo}`;
+  updateHash(key);
+
+  const cached = cache.get(key.toLowerCase());
+  if (cached && Date.now() - cached.at < CACHE_TTL_MS) {
+    applyData(cached, owner, repo);
+    return;
+  }
+
+  setLoading(true);
+  try {
+    const [treeData, languages] = await Promise.all([
+      fetchRepoTree(owner, repo),
+      fetchLanguages(owner, repo),
+    ]);
+    const root = buildTree(treeData.tree || []);
+    root.name = repo;
+    const entry = { root, languages, truncated: !!treeData.truncated, at: Date.now() };
+    cache.set(key.toLowerCase(), entry);
+    applyData(entry, owner, repo);
+  } catch (err) {
+    showError(err instanceof AppError ? err.message : `Unbekannter Fehler: ${err.message}`);
+  } finally {
+    setLoading(false);
+  }
+}
+
+function applyData({ root, languages, truncated }, owner, repo) {
+  currentCtx = { owner, repo };
+  els.emptyState.hidden = true;
+  els.toolbar.hidden = false;
+  els.truncateNote.hidden = !truncated;
+  els.copyLinkBtn.hidden = false;
+  els.input.value = `https://github.com/${owner}/${repo}`;
+  mindmap.setData(root);
+  renderLangBar(languages);
+}
+
+// --- Sprach-Statistikbalken ------------------------------------------------
+
+function renderLangBar(languages) {
+  els.langBarWrap.hidden = !languages || Object.keys(languages).length === 0;
+  if (!languages || Object.keys(languages).length === 0) return;
+
+  const entries = Object.entries(languages).sort((a, b) => b[1] - a[1]);
+  const total = entries.reduce((sum, [, bytes]) => sum + bytes, 0) || 1;
+
+  els.langBar.textContent = '';
+  for (const [lang, bytes] of entries) {
+    const seg = document.createElement('div');
+    seg.className = 'lang-seg';
+    seg.style.width = `${(bytes / total) * 100}%`;
+    seg.style.background = colorOfLanguage(lang);
+    seg.title = `${lang}: ${((bytes / total) * 100).toFixed(1)} %`;
+    els.langBar.appendChild(seg);
+  }
+
+  els.langLegend.textContent = '';
+  for (const [lang, bytes] of entries.slice(0, 6)) {
+    const pct = ((bytes / total) * 100).toFixed(1).replace('.', ',');
+    const item = document.createElement('span');
+    item.className = 'lang-item';
+    item.innerHTML = `<span class="lang-dot" style="background:${colorOfLanguage(lang)}"></span>${lang} ${pct} %`;
+    els.langLegend.appendChild(item);
+  }
+}
+
+// --- UI-Zustände ------------------------------------------------------------
+
+function setLoading(loading) {
+  els.loading.hidden = !loading;
+  els.loadBtn.disabled = loading;
+  els.loadBtn.textContent = loading ? 'Lädt…' : 'Laden';
+}
+
+let toastTimer = null;
+function showError(message) {
+  els.errorToast.textContent = message;
+  els.errorToast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    els.errorToast.hidden = true;
+  }, 8000);
+}
+
+// --- Hash-Links (#github.com/user/repo) --------------------------------------
+
+function updateHash(ownerRepo) {
+  const hash = `#github.com/${ownerRepo}`;
+  if (location.hash !== hash) history.replaceState(null, '', hash);
+}
+
+function repoFromHash() {
+  const m = location.hash.match(/^#github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)/i);
+  return m ? m[1] : null;
+}
+
+async function copyShareLink() {
+  if (!currentCtx) return;
+  const url = `${location.origin}${location.pathname}#github.com/${currentCtx.owner}/${currentCtx.repo}`;
+  try {
+    await navigator.clipboard.writeText(url);
+  } catch {
+    // Fallback für ältere Browser ohne Clipboard-API
+    const tmp = document.createElement('textarea');
+    tmp.value = url;
+    document.body.appendChild(tmp);
+    tmp.select();
+    document.execCommand('copy');
+    tmp.remove();
+  }
+  const original = els.copyLinkBtn.innerHTML;
+  els.copyLinkBtn.innerHTML = '&#10003; Kopiert!';
+  setTimeout(() => {
+    els.copyLinkBtn.innerHTML = original;
+  }, 1500);
+}
+
+// --- Events -----------------------------------------------------------------
+
+els.form.addEventListener('submit', (e) => {
+  e.preventDefault();
+  panel.hide();
+  loadRepo(els.input.value);
+  els.input.blur();
+});
+
+els.search.addEventListener('input', () => {
+  const count = mindmap.setQuery(els.search.value);
+  els.searchCount.textContent = els.search.value.trim() ? `${count} Treffer` : '';
+});
+
+els.zoomIn.addEventListener('click', () => mindmap.zoomBy(1.3));
+els.zoomOut.addEventListener('click', () => mindmap.zoomBy(1 / 1.3));
+els.zoomFit.addEventListener('click', () => mindmap.fit());
+els.copyLinkBtn.addEventListener('click', copyShareLink);
+
+window.addEventListener('hashchange', () => {
+  const fromHash = repoFromHash();
+  if (fromHash) loadRepo(fromHash);
+});
+
+// Beim Start: geteilte Links (#github.com/user/repo) direkt laden.
+const initial = repoFromHash();
+if (initial) {
+  els.input.value = `https://github.com/${initial}`;
+  loadRepo(initial);
+}
