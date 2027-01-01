@@ -1,11 +1,12 @@
 // Seitenpanel (Desktop) bzw. Bottom Sheet (Mobil): zeigt Details zur
 // angeklickten Datei – Pfad, Größe, Sprache und ggf. README-Vorschau.
 
-import { languageOfFile, LINGUIST_COLORS } from './linguist.js';
+import { languageOfFile, LINGUIST_COLORS, isTextFile } from './linguist.js';
 import { formatBytes, escapeHtml } from './format.js';
 
 const README_RE = /^readme(\.[a-z0-9]+)?$/i;
 const PREVIEW_LINES = 30;
+const MAX_PREVIEW_BYTES = 256 * 1024;
 
 export class Panel {
   constructor(asideEl, contentEl, closeBtn, { fetchText, handleEl } = {}) {
@@ -48,6 +49,8 @@ export class Panel {
     const lang = languageOfFile(node.name);
     const color = (lang && LINGUIST_COLORS[lang]) || '#8b949e';
     const isReadme = README_RE.test(node.name);
+    // Vorschau für jede Textdatei (nicht nur README), sofern klein genug.
+    const canPreview = isTextFile(node.name) && node.size <= MAX_PREVIEW_BYTES;
 
     this.content.innerHTML = `
       <h2 class="panel-title">
@@ -61,9 +64,9 @@ export class Panel {
         <div><dt>Sprache</dt><dd>${lang ? escapeHtml(lang) : 'unbekannt'}</dd></div>
       </dl>
       ${
-        isReadme
-          ? `<h3 class="preview-title">Vorschau (erste ${PREVIEW_LINES} Zeilen)</h3>
-             <pre id="readme-preview" class="preview mono">Lade README…</pre>`
+        canPreview
+          ? `<h3 class="preview-title" id="preview-title">Vorschau (erste ${PREVIEW_LINES} Zeilen)</h3>
+             <pre id="file-preview" class="preview mono">Lade Inhalt…</pre>`
           : ''
       }
     `;
@@ -71,16 +74,21 @@ export class Panel {
     this.aside.hidden = false;
     requestAnimationFrame(() => this.aside.classList.add('open'));
 
-    if (isReadme) this._loadPreview(node, ctx);
+    if (canPreview) this._loadPreview(node, ctx, isReadme);
   }
 
-  async _loadPreview(node, ctx) {
-    const pre = this.content.querySelector('#readme-preview');
+  async _loadPreview(node, ctx, isReadme) {
+    const pre = this.content.querySelector('#file-preview');
+    const title = this.content.querySelector('#preview-title');
     if (!pre || !ctx) return;
     try {
       const text = await this.fetchText(ctx.owner, ctx.repo, node.path);
-      const lines = String(text).split('\n').slice(0, PREVIEW_LINES);
-      pre.textContent = lines.join('\n') + (text.split('\n').length > PREVIEW_LINES ? '\n…' : '');
+      const allLines = String(text).split('\n');
+      const lines = allLines.slice(0, PREVIEW_LINES);
+      pre.textContent = lines.join('\n') + (allLines.length > PREVIEW_LINES ? '\n…' : '');
+      if (title) {
+        title.textContent = `${isReadme ? 'README-' : ''}Vorschau: erste ${PREVIEW_LINES} von ${allLines.length} Zeilen`;
+      }
     } catch (err) {
       pre.textContent = `Vorschau nicht verfügbar: ${err.message || err}`;
     }

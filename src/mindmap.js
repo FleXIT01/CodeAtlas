@@ -2,7 +2,7 @@
 // Layout: horizontaler Baum (Wurzel links), Klick klappt Ordner auf/zu,
 // Mausrad = Zoom, Ziehen = Pan, Pinch auf Touch-Geräten = Zoom.
 
-import { colorOfFile } from './linguist.js';
+import { colorOfFile, languageOfFile } from './linguist.js';
 import { formatBytes } from './format.js';
 import { countFiles } from './tree.js';
 
@@ -39,6 +39,9 @@ export class MindMap {
     this.collapsed = new Set();
     this.query = '';
     this.hasMatch = new Map(); // path -> true, wenn im Teilbaum ein Treffer liegt
+    this._langFilter = null; // aktive Sprach-Filterung (z. B. "TypeScript")
+    this._langMatch = new Map(); // path -> true, wenn im Teilbaum eine Datei der Sprache liegt
+    this._sortMode = 'name'; // 'name' | 'size'
     this._selectedPath = null;
     this.view = { x: 24, y: 24, k: 1 };
     this.pointers = new Map(); // aktive Touch-/Maus-Pointer
@@ -241,6 +244,15 @@ export class MindMap {
         else g.classList.add('dim');
       }
 
+      // Sprach-Filter: nur Dateien der gewählten Sprache hervorheben, Rest abdunkeln.
+      if (this._langFilter) {
+        if (node.type === 'blob' && languageOfFile(node.name) === this._langFilter) {
+          g.classList.add('match');
+        } else if (!this._langMatch.get(node.path)) {
+          g.classList.add('dim');
+        }
+      }
+
       // Tastatur-Auswahl übernehmen.
       if (node.path === this._selectedPath) g.classList.add('selected');
 
@@ -262,6 +274,52 @@ export class MindMap {
       if (g) g.classList.add('selected');
       this.onSelect(node);
     }
+  }
+
+  /** Setzt einen Sprach-Filter (null = aus). Berechnet Teilbaum-Treffer für Abdunklung. */
+  setLanguageFilter(lang) {
+    this._langFilter = lang || null;
+    this._langMatch = new Map();
+    if (this.root && this._langFilter) {
+      const walk = (n) => {
+        let m = n.type === 'blob' && languageOfFile(n.name) === this._langFilter;
+        if (n.children) {
+          for (const child of n.children) m = walk(child) || m;
+        }
+        this._langMatch.set(n.path, m);
+        return m;
+      };
+      walk(this.root);
+    }
+    if (this.root) this.render();
+  }
+
+  /** Sortiert den Baum neu: 'name' (Ordner zuerst, alphabetisch) oder 'size' (Ordner zuerst, größte zuerst). */
+  setSortMode(mode) {
+    this._sortMode = mode === 'size' ? 'size' : 'name';
+    const cmp =
+      this._sortMode === 'size'
+        ? (a, b) =>
+            (a.type === b.type ? 0 : a.type === 'tree' ? -1 : 1) ||
+            (b.totalSize || b.size || 0) - (a.totalSize || a.size || 0) ||
+            a.name.localeCompare(b.name, 'de')
+        : (a, b) =>
+            (a.type === b.type ? 0 : a.type === 'tree' ? -1 : 1) || a.name.localeCompare(b.name, 'de');
+    const walk = (n) => {
+      if (n.children) {
+        n.children.sort(cmp);
+        n.children.forEach(walk);
+      }
+    };
+    if (this.root) {
+      walk(this.root);
+      this.render();
+    }
+  }
+
+  /** Pfad des aktuell ausgewählten Knotens (für Deep-Links). */
+  getSelectedPath() {
+    return this._selectedPath;
   }
 
   /** Klappt alle Ordner auf. */

@@ -128,3 +128,15 @@ export function colorOfFile(name) {
 export function colorOfLanguage(lang) {
   return LINGUIST_COLORS[lang] || '#8b949e';
 }
+
+// Endungen, die nicht über die Sprachliste abgedeckt sind, aber Text sind.
+const TEXT_EXTRA = new Set(['txt', 'log', 'csv', 'ini', 'cfg', 'conf', 'env', 'patch', 'diff', 'properties', 'editorconfig', 'gitignore', 'npmrc']);
+
+/** Deterministisch erkennen, ob eine Datei wahrscheinlich Text ist (für die Vorschau). */
+export function isTextFile(name) {
+  if (languageOfFile(name)) return true;
+  const lower = String(name).toLowerCase();
+  const dot = lower.lastIndexOf('.');
+  if (dot <= 0) return false;
+  return TEXT_EXTRA.has(lower.slice(dot + 1));
+}

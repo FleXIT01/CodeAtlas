@@ -2,10 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { parseRepoInput, AppError } from '../src/api.js';
+import { parseRepoInput, parseLocationHash, AppError } from '../src/api.js';
 import { buildTree, countFiles } from '../src/tree.js';
-import { languageOfFile, colorOfFile } from '../src/linguist.js';
-import { formatBytes, escapeHtml } from '../src/format.js';
+import { languageOfFile, colorOfFile, isTextFile } from '../src/linguist.js';
+import { formatBytes, escapeHtml, estimateLines } from '../src/format.js';
 
 test('parseRepoInput akzeptiert URL, git@-URL und Kurzform', () => {
   assert.deepEqual(parseRepoInput('https://github.com/vitejs/vite'), { owner: 'vitejs', repo: 'vite' });
@@ -58,4 +58,28 @@ test('formatBytes formatiert menschenlesbar (deutsche Dezimalstellen)', () => {
 
 test('escapeHtml escaped HTML-Sonderzeichen', () => {
   assert.equal(escapeHtml('<a href="x">&\''), '&lt;a href=&quot;x&quot;&gt;&amp;&#39;');
+});
+
+test('parseLocationHash parst Repo- und Datei-Hash', () => {
+  assert.deepEqual(parseLocationHash('#github.com/vitejs/vite'), { ownerRepo: 'vitejs/vite', path: null });
+  assert.deepEqual(parseLocationHash('#github.com/vitejs/vite@src/main.js'), {
+    ownerRepo: 'vitejs/vite',
+    path: 'src/main.js',
+  });
+  assert.equal(parseLocationHash('#etwas-anderes'), null);
+  assert.equal(parseLocationHash(''), null);
+});
+
+test('isTextFile erkennt Text- und Binärdateien', () => {
+  assert.equal(isTextFile('main.py'), true);
+  assert.equal(isTextFile('notes.txt'), true);
+  assert.equal(isTextFile('data.csv'), true);
+  assert.equal(isTextFile('logo.png'), false);
+  assert.equal(isTextFile('archive.zip'), false);
+});
+
+test('estimateLines skaliert mit k-Suffix', () => {
+  assert.equal(estimateLines(0), '0');
+  assert.equal(estimateLines(45), '1');
+  assert.equal(estimateLines(45000), '1,0k');
 });

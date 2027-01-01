@@ -14,7 +14,13 @@ CodeAtlas visualisiert **jedes öffentliche GitHub-Repository als interaktive Mi
 - **Suche/Filter:** hebt passende Dateien/Ordner hervor und klappt deren Elternordner automatisch auf; **Enter** springt zyklisch zum nächsten Treffer.
 - **Große Repos:** ab ~150 Dateien startet die Ansicht mit eingeklappten Unterordnern; **Minimap** (unten rechts) zeigt den Gesamtbaum mit Viewport-Rechteck – Klick/Drag springt direkt zur Stelle; **„Alle auf“ / „Alle zu“** in der Toolbar; **Breadcrumb** oben zeigt den Pfad des ausgewählten Knotens und erlaubt Zurückspringen per Klick.
 - **Seitenpanel:** Klick auf eine Datei zeigt Pfad, Größe, Sprache und – falls es die README ist – die ersten ~30 Zeilen.
-- **Sprach-Statistikbalken** über `GET /repos/{owner}/{repo}/languages`.
+- **Sprach-Statistikbalken** über `GET /repos/{owner}/{repo}/languages` – **klickbar**: hebt nur Dateien der gewählten Sprache in der Mindmap hervor.
+- **Zeilen-Schätzung** in der Toolbar (≈ Zeilen aller Textdateien); exakte Zeilenzahl je Datei in der Vorschau.
+- **Sortierung** nach Name oder Größe (Toolbar).
+- **Verlauf** zuletzt geöffneter Repos als Autovervollständigung im Eingabefeld (localStorage).
+- **Deep-Links auf Dateien:** `#github.com/user/repo@src/main.js` – „Link kopieren“ hängt die ausgewählte Datei an.
+- **PWA:** installierbar auf dem Homescreen (Manifest + Service Worker, App-Shell offline verfügbar).
+- **Vorschau für alle Textdateien** (erste 30 Zeilen, ≤ 256 kB), nicht nur README.
 - **Teilbare Links:** „Link kopieren“ kodiert das Repo im Hash, z. B. `#github.com/user/repo` – beim Öffnen wird die Mindmap automatisch geladen.
 - **Optionaler GitHub-Token:** Über „🔑 Token“ kann ein Personal Access Token hinterlegt werden (nur lokal in `localStorage`). Damit gelten 5.000 statt 60 API-Anfragen pro Stunde.
 - **Export:** Die aktuelle Ansicht lässt sich als **SVG** oder **PNG** (2× Auflösung) herunterladen.
@@ -75,6 +81,9 @@ src/
   format.js         # Byte-Formatierung, HTML-Escaping
   export.js         # SVG/PNG-Export der Mindmap
   styles.css        # Dark UI, Mobile-First, Bottom Sheet < 768 px
+public/             # PWA-Manifest, Service Worker, Icons
+scripts/make-icons.mjs  # generiert die PWA-Icons (npm run icons)
+test/               # Unit-Tests (npm test)
 ```
 
 ## Mobile Bedienung

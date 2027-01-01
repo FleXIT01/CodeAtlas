@@ -178,7 +178,32 @@ button, input, .chip { touch-action: manipulation; }
   color: var(--muted);
 }
 
-.lang-item { display: inline-flex; align-items: center; gap: 6px; }
+.lang-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.lang-item:hover { border-color: var(--border); background: var(--bg-raised); }
+.lang-item.active { border-color: var(--accent); background: rgba(88, 166, 255, 0.14); color: var(--text); }
+
+.sort-select {
+  padding: 7px 10px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: rgba(22, 27, 34, 0.92);
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+}
 
 .lang-dot {
   display: inline-block;

@@ -5,6 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#0d1117" />
   <meta name="description" content="CodeAtlas – jedes öffentliche GitHub-Repository als interaktive Mindmap. Rein regelbasiert, ohne KI." />
+  <link rel="manifest" href="%BASE_URL%manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="%BASE_URL%icon-192.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>CodeAtlas – GitHub-Repos als Mindmap</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='40' fill='none' stroke='%2358a6ff' stroke-width='10'/%3E%3Ccircle cx='50' cy='50' r='14' fill='%2358a6ff'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="/src/styles.css" />
@@ -26,7 +30,9 @@
         spellcheck="false"
         autocomplete="off"
         aria-label="GitHub-Repository-URL"
+        list="repo-history"
       />
+      <datalist id="repo-history"></datalist>
       <button type="submit" id="load-btn" class="primary-btn">Laden</button>
     </form>
     <div class="header-actions">
@@ -57,6 +63,10 @@
       <input id="search-input" type="search" placeholder="Dateien &amp; Ordner suchen&hellip;" aria-label="Im Baum suchen" />
       <span id="search-count" class="search-count"></span>
       <span id="repo-stats" class="repo-stats"></span>
+      <select id="sort-mode" class="sort-select" aria-label="Sortierung" title="Sortierung der Knoten">
+        <option value="name">Name</option>
+        <option value="size">Größe</option>
+      </select>
       <div class="zoom-controls">
         <button id="zoom-in" class="ghost-btn" type="button" title="Vergrößern">+</button>
         <button id="zoom-out" class="ghost-btn" type="button" title="Verkleinern">&minus;</button>

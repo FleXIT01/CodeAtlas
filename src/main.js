@@ -3,6 +3,7 @@
 import {
   AppError,
   parseRepoInput,
+  parseLocationHash,
   fetchRepoTree,
   fetchLanguages,
   fetchFileText,
@@ -13,8 +14,8 @@ import {
 import { buildTree } from './tree.js';
 import { MindMap } from './mindmap.js';
 import { Panel } from './panel.js';
-import { colorOfLanguage } from './linguist.js';
-import { formatBytes } from './format.js';
+import { colorOfLanguage, isTextFile } from './linguist.js';
+import { formatBytes, estimateLines } from './format.js';
 import { exportSvgFile, exportPngFile } from './export.js';
 
 const $ = (id) => document.getElementById(id);
@@ -51,6 +52,8 @@ const els = {
   search: $('search-input'),
   searchCount: $('search-count'),
   repoStats: $('repo-stats'),
+  sortMode: $('sort-mode'),
+  historyList: $('repo-history'),
   exportSvg: $('export-svg'),
   exportPng: $('export-png'),
   tokenBtn: $('token-btn'),
@@ -85,6 +88,8 @@ const mindmap = new MindMap(els.svg, {
   onFileClick: (node) => {
     mindmap.select(node.path);
     panel.show(node, currentCtx);
+    // Deep-Link auf die Datei im Hash aktualisieren (teilbar).
+    if (currentCtx) updateHash(`${currentCtx.owner}/${currentCtx.repo}`, node.path);
   },
   onBackgroundClick: () => panel.hide(),
   onSelect: (node) => renderBreadcrumb(node),
@@ -128,7 +133,7 @@ function renderBreadcrumb(node) {
 
 // --- Laden ---------------------------------------------------------------
 
-async function loadRepo(rawInput) {
+async function loadRepo(rawInput, focusPath = null) {
   let owner;
   let repo;
   try {
@@ -139,11 +144,11 @@ async function loadRepo(rawInput) {
   }
 
   const key = `${owner}/${repo}`;
-  updateHash(key);
+  updateHash(key, focusPath);
 
   const cached = cache.get(key.toLowerCase());
   if (cached && Date.now() - cached.at < CACHE_TTL_MS) {
-    applyData(cached, owner, repo);
+    applyData(cached, owner, repo, focusPath);
     return;
   }
 
@@ -157,7 +162,7 @@ async function loadRepo(rawInput) {
     root.name = repo;
     const entry = { root, languages, truncated: !!treeData.truncated, at: Date.now() };
     cache.set(key.toLowerCase(), entry);
-    applyData(entry, owner, repo);
+    applyData(entry, owner, repo, focusPath);
   } catch (err) {
     showError(err instanceof AppError ? err.message : `Unbekannter Fehler: ${err.message}`);
   } finally {
@@ -165,7 +170,21 @@ async function loadRepo(rawInput) {
   }
 }
 
-function applyData({ root, languages, truncated }, owner, repo) {
+// Summiert die Bytes aller Textdateien (Basis für die Zeilen-Schätzung).
+function countTextBytes(node) {
+  let sum = 0;
+  const walk = (n) => {
+    if (n.type === 'blob') {
+      if (isTextFile(n.name)) sum += n.size;
+    } else if (n.children) {
+      n.children.forEach(walk);
+    }
+  };
+  walk(node);
+  return sum;
+}
+
+function applyData({ root, languages, truncated }, owner, repo, focusPath = null) {
   currentCtx = { owner, repo };
   els.emptyState.hidden = true;
   els.toolbar.hidden = false;
@@ -174,9 +193,11 @@ function applyData({ root, languages, truncated }, owner, repo) {
   els.exportSvg.hidden = false;
   els.exportPng.hidden = false;
   els.input.value = `https://github.com/${owner}/${repo}`;
-  els.repoStats.textContent = `${root.fileCount} Dateien · ${formatBytes(root.totalSize)}`;
+  els.repoStats.textContent = `${root.fileCount} Dateien · ${formatBytes(root.totalSize)} · ≈ ${estimateLines(countTextBytes(root))} Zeilen`;
   mindmap.setData(root);
   renderLangBar(languages);
+  addToHistory(`${owner}/${repo}`);
+  if (focusPath && mindmap.byPath.has(focusPath)) mindmap.focusNode(focusPath);
 }
 
 // --- Sprach-Statistikbalken ------------------------------------------------
@@ -201,11 +222,25 @@ function renderLangBar(languages) {
   els.langLegend.textContent = '';
   for (const [lang, bytes] of entries.slice(0, 6)) {
     const pct = ((bytes / total) * 100).toFixed(1).replace('.', ',');
-    const item = document.createElement('span');
+    const item = document.createElement('button');
+    item.type = 'button';
     item.className = 'lang-item';
+    item.dataset.lang = lang;
+    item.title = `Nur ${lang}-Dateien hervorheben (nochmal klicken zum Aufheben)`;
     item.innerHTML = `<span class="lang-dot" style="background:${colorOfLanguage(lang)}"></span>${lang} ${pct} %`;
+    item.addEventListener('click', () => toggleLangFilter(lang));
     els.langLegend.appendChild(item);
   }
+}
+
+// Sprach-Filter über die Legende: Klick hebt nur diese Sprache hervor, erneuter Klick hebt auf.
+let activeLang = null;
+function toggleLangFilter(lang) {
+  activeLang = activeLang === lang ? null : lang;
+  document.querySelectorAll('.lang-item').forEach((el) => {
+    el.classList.toggle('active', el.dataset.lang === activeLang);
+  });
+  mindmap.setLanguageFilter(activeLang);
 }
 
 // --- UI-Zustände ------------------------------------------------------------
@@ -226,21 +261,55 @@ function showError(message) {
   }, 8000);
 }
 
-// --- Hash-Links (#github.com/user/repo) --------------------------------------
+// --- Hash-Links (#github.com/user/repo oder #github.com/user/repo@pfad) ------
 
-function updateHash(ownerRepo) {
-  const hash = `#github.com/${ownerRepo}`;
+function updateHash(ownerRepo, path = null) {
+  const hash = `#github.com/${ownerRepo}${path ? `@${encodeURIComponent(path)}` : ''}`;
   if (location.hash !== hash) history.replaceState(null, '', hash);
 }
 
 function repoFromHash() {
-  const m = location.hash.match(/^#github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)/i);
-  return m ? m[1] : null;
+  return parseLocationHash(location.hash);
+}
+
+// --- Verlauf zuletzt geöffneter Repos (Datalist im Eingabefeld) --------------
+
+const HISTORY_KEY = 'codeatlas:history';
+
+function loadHistoryList() {
+  try {
+    return JSON.parse(localStorage.getItem(HISTORY_KEY)) || [];
+  } catch {
+    return [];
+  }
+}
+
+function addToHistory(ownerRepo) {
+  const list = [ownerRepo, ...loadHistoryList().filter((x) => x.toLowerCase() !== ownerRepo.toLowerCase())].slice(0, 8);
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(list));
+  } catch {
+    // localStorage nicht verfügbar – Verlauf bleibt flüchtig
+  }
+  renderHistoryDatalist();
+}
+
+function renderHistoryDatalist() {
+  els.historyList.textContent = '';
+  for (const item of loadHistoryList()) {
+    const opt = document.createElement('option');
+    opt.value = `https://github.com/${item}`;
+    els.historyList.appendChild(opt);
+  }
 }
 
 async function copyShareLink() {
   if (!currentCtx) return;
-  const url = `${location.origin}${location.pathname}#github.com/${currentCtx.owner}/${currentCtx.repo}`;
+  // Ausgewählte Datei mit in den Link aufnehmen (Deep-Link).
+  const sel = mindmap.getSelectedPath();
+  const selNode = sel ? mindmap.byPath.get(sel) : null;
+  const suffix = selNode && selNode.type === 'blob' ? `@${encodeURIComponent(sel)}` : '';
+  const url = `${location.origin}${location.pathname}#github.com/${currentCtx.owner}/${currentCtx.repo}${suffix}`;
   try {
     await navigator.clipboard.writeText(url);
   } catch {
@@ -268,9 +337,14 @@ els.form.addEventListener('submit', (e) => {
   els.input.blur();
 });
 
+// Suche mit Debounce (150 ms), damit große Bäume nicht bei jedem Tastenanschlag neu rendern.
+let searchTimer = null;
 els.search.addEventListener('input', () => {
-  const count = mindmap.setQuery(els.search.value);
-  els.searchCount.textContent = els.search.value.trim() ? `${count} Treffer` : '';
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    const count = mindmap.setQuery(els.search.value);
+    els.searchCount.textContent = els.search.value.trim() ? `${count} Treffer` : '';
+  }, 150);
 });
 
 // Enter in der Suche: zum nächsten Treffer springen (klappt Elternordner auf).
@@ -286,6 +360,7 @@ els.zoomOut.addEventListener('click', () => mindmap.zoomBy(1 / 1.3));
 els.zoomFit.addEventListener('click', () => mindmap.fit());
 els.expandAll.addEventListener('click', () => mindmap.expandAll());
 els.collapseAll.addEventListener('click', () => mindmap.collapseAll());
+els.sortMode.addEventListener('change', () => mindmap.setSortMode(els.sortMode.value));
 els.copyLinkBtn.addEventListener('click', copyShareLink);
 
 // Beispiel-Chips im Empty State befüllen das Eingabefeld und laden direkt.
@@ -367,12 +442,23 @@ window.addEventListener('keydown', (e) => {
 
 window.addEventListener('hashchange', () => {
   const fromHash = repoFromHash();
-  if (fromHash) loadRepo(fromHash);
+  if (fromHash) loadRepo(fromHash.ownerRepo, fromHash.path);
 });
 
-// Beim Start: geteilte Links (#github.com/user/repo) direkt laden.
+// Beim Start: geteilte Links (#github.com/user/repo[@pfad]) direkt laden.
+renderHistoryDatalist();
 const initial = repoFromHash();
 if (initial) {
-  els.input.value = `https://github.com/${initial}`;
-  loadRepo(initial);
+  els.input.value = `https://github.com/${initial.ownerRepo}`;
+  loadRepo(initial.ownerRepo, initial.path);
+}
+
+// --- PWA: Service Worker registrieren (nur im Produktions-Build) ------------
+
+if (!import.meta.env.DEV && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {
+      // SW optional – App funktioniert auch ohne
+    });
+  });
 }

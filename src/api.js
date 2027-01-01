@@ -96,6 +96,18 @@ async function githubFetch(url) {
   return res.json();
 }
 
+/**
+ * Parst den Location-Hash: #github.com/owner/repo oder #github.com/owner/repo@pfad/zu/datei
+ * Liefert { ownerRepo, path } oder null.
+ */
+export function parseLocationHash(hash) {
+  const m = String(hash || '').match(
+    /^#github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)(?:@(.+))?$/i,
+  );
+  if (!m) return null;
+  return { ownerRepo: m[1], path: m[2] ? decodeURIComponent(m[2]) : null };
+}
+
 /** Lädt den kompletten Dateibaum: GET /repos/{owner}/{repo}/git/trees/HEAD?recursive=1 */
 export async function fetchRepoTree(owner, repo) {
   return githubFetch(`${API_BASE}/repos/${owner}/${repo}/git/trees/HEAD?recursive=1`);
