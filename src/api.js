@@ -138,7 +138,11 @@ export function parseWebTarget(input) {
  * - CORS/Netzwerk/Timeout/5xx -> Proxy-Fallback (falls allowProxy).
  * - Sitemap/robots-Totalausfall -> Origin-Cooldown (5 min), damit nicht weitergehammert wird.
  */
-export async function fetchWebText(url, { allowProxy = true } = {}) {
+export async function fetchWebText(url, { allowProxy = true, proxies = WEB_PROXIES } = {}) {
+  if (urlCooldown.has(url) && Date.now() - urlCooldown.get(url) < URL_COOLDOWN_MS) {
+    softFailures += 1;
+    throw new AppError(`„${url}“ – kürzlich fehlgeschlagen, nächster Versuch in <5 min.`);
+  }
   const origin = originOf(url);
   if (origin && originCooldown.has(origin)) {
     softFailures += 1;
@@ -155,7 +159,7 @@ export async function fetchWebText(url, { allowProxy = true } = {}) {
     // TypeError (CORS/Netzwerk), AbortError (Timeout), HTTP 5xx/429 -> Proxy-Kette
   }
   if (allowProxy) {
-    for (const build of WEB_PROXIES) {
+    for (const build of proxies) {
       try {
         return await fetchWithTimeout(build(url));
       } catch {
@@ -163,6 +167,7 @@ export async function fetchWebText(url, { allowProxy = true } = {}) {
       }
     }
   }
+  urlCooldown.set(url, Date.now());
   if (origin && /sitemap|robots/i.test(new URL(url).pathname)) {
     originCooldown.set(origin, Date.now());
   }
@@ -175,6 +180,10 @@ const FETCH_TIMEOUT_MS = 8000;
 // für 5 Minuten keine weiteren Netzwerkversuche für diese Origin.
 const ORIGIN_COOLDOWN_MS = 5 * 60 * 1000;
 const originCooldown = new Map();
+// Pro-URL-Cooldown: jede einzelne URL, die komplett fehlschlägt (direkt + Proxys),
+// wird für 5 Minuten nicht erneut angefasst.
+const URL_COOLDOWN_MS = 5 * 60 * 1000;
+const urlCooldown = new Map();
 
 function originOf(u) {
   try {

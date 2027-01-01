@@ -10,6 +10,7 @@ import {
   fetchFileText,
   fetchSitePages,
   fetchWebText,
+  WEB_PROXIES,
   getSoftFailures,
   resetSoftFailures,
   initGithubToken,
@@ -27,7 +28,9 @@ const $ = (id) => document.getElementById(id);
 
 // Interne Fehler (z. B. auf Mobilgeräten) im Toast sichtbar machen,
 // damit sie meldbar sind statt nur in der unzugänglichen Konsole zu landen.
+// Harmlose Resource-Load-Fehler (img/script 404) und eigene Abort-Timeouts ignorieren.
 window.addEventListener('error', (e) => {
+  if (e.target && e.target !== window) return; // Resource-Error, kein JS-Fehler
   const toast = $('error-toast');
   if (toast) {
     toast.textContent = `Interner Fehler: ${e.message || e.type}`;
@@ -35,10 +38,12 @@ window.addEventListener('error', (e) => {
   }
 });
 window.addEventListener('unhandledrejection', (e) => {
+  const reason = e.reason;
+  if (reason && (reason.name === 'AbortError' || /aborted/i.test(String(reason)))) return;
   const toast = $('error-toast');
-  const reason = e.reason && e.reason.message ? e.reason.message : String(e.reason);
+  const msg = reason && reason.message ? reason.message : String(reason);
   if (toast) {
-    toast.textContent = `Interner Fehler: ${reason}`;
+    toast.textContent = `Interner Fehler: ${msg}`;
     toast.hidden = false;
   }
 });
@@ -97,7 +102,7 @@ const panel = new Panel($('panel'), $('panel-content'), $('panel-close'), {
       if (hit && Date.now() - hit.at < WEB_TEXT_CACHE_TTL) {
         return hit.error ? Promise.reject(hit.error) : Promise.resolve(hit.text);
       }
-      return fetchWebText(u)
+      return fetchWebText(u, { proxies: [WEB_PROXIES[0]] }) // Vorschau: nur 1 Proxy, Rest ist Cooldown-geschützt
         .then((text) => {
           webTextCache.set(u, { at: Date.now(), text });
           return text;
