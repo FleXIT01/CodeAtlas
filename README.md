@@ -13,7 +13,7 @@ CodeAtlas visualisiert **jedes öffentliche GitHub-Repository als interaktive Mi
 - **Zoom & Pan:** Mausrad-Zoom, Drag zum Verschieben; auf Touch-Geräten Tippen zum Aufklappen und Pinch zum Zoomen.
 - **Suche/Filter:** hebt passende Dateien/Ordner hervor und klappt deren Elternordner automatisch auf; **Enter** springt zyklisch zum nächsten Treffer.
 - **Große Repos:** ab ~150 Dateien startet die Ansicht mit eingeklappten Unterordnern; **Minimap** (unten rechts) zeigt den Gesamtbaum mit Viewport-Rechteck – Klick/Drag springt direkt zur Stelle; **„Alle auf“ / „Alle zu“** in der Toolbar; **Breadcrumb** oben zeigt den Pfad des ausgewählten Knotens und erlaubt Zurückspringen per Klick.
-- **Seitenpanel:** Klick auf eine Datei zeigt Pfad, Größe, Sprache und – falls es die README ist – die ersten ~30 Zeilen.
+- **Seitenpanel:** Klick auf eine Datei zeigt Pfad, Größe, Sprache, Zeilenzahl und – bei Textdateien – die ersten ~30 Zeilen.
 - **Sprach-Statistikbalken** über `GET /repos/{owner}/{repo}/languages` – **klickbar**: hebt nur Dateien der gewählten Sprache in der Mindmap hervor.
 - **Zeilen-Schätzung** in der Toolbar (≈ Zeilen aller Textdateien); exakte Zeilenzahl je Datei in der Vorschau.
 - **Sortierung** nach Name oder Größe (Toolbar).
@@ -24,7 +24,7 @@ CodeAtlas visualisiert **jedes öffentliche GitHub-Repository als interaktive Mi
 - **Teilbare Links:** „Link kopieren“ kodiert das Repo im Hash, z. B. `#github.com/user/repo` – beim Öffnen wird die Mindmap automatisch geladen.
 - **Optionaler GitHub-Token:** Über „🔑 Token“ kann ein Personal Access Token hinterlegt werden (nur lokal in `localStorage`). Damit gelten 5.000 statt 60 API-Anfragen pro Stunde.
 - **Export:** Die aktuelle Ansicht lässt sich als **SVG** oder **PNG** (2× Auflösung) herunterladen.
-- **Tastatur-Navigation:** `↑`/`↓` zwischen sichtbaren Knoten wechseln, `→` Ordner aufklappen / zum ersten Kind springen, `←` einklappen / zum Elternordner, `Enter` Knoten aktivieren (Ordner toggeln / Datei öffnen; in der Suche: nächster Treffer), `+`/`-` zoomen, `Esc` schließt Panel und Suche.
+- **Tastatur-Navigation:** `↑`/`↓` zwischen sichtbaren Knoten wechseln, `→` Ordner aufklappen / zum ersten Kind springen, `←` einklappen / zum Elternordner, `Enter` Knoten aktivieren (Ordner toggeln / Datei öffnen; in der Suche: nächster Treffer), `f` Fokus-Modus auf ausgewähltem Ordner, `+`/`-` zoomen, `Esc` Fokus verlassen / Panel schließen / Suche zurücksetzen.
 - **Fehlerbehandlung:** freundliche Meldungen bei „Repo nicht gefunden (404)“, Rate-Limit (403 mit Reset-Zeit), ungültigem Token (401) und privaten Repos.
 - **Ladezustand** während des Abrufs; Ergebnisse werden 5 Minuten im Speicher gecacht.
 - **Responsiv:** Mobile-First-CSS; auf kleinen Bildschirmen wird das Seitenpanel zum Bottom Sheet.
@@ -50,6 +50,7 @@ Weitere Kommandos:
 npm run build     # Produktions-Build nach dist/
 npm run preview   # Build lokal testen
 npm test          # Unit-Tests der Kernlogik (node --test, ohne Browser)
+npm run icons     # PWA-Icons neu generieren (public/icon-*.png)
 ```
 
 **CI:** `.github/workflows/ci.yml` führt bei jedem Push/PR `npm ci`, `npm test` und `npm run build` aus. **Pages:** `.github/workflows/deploy.yml` deployt `dist/` nach GitHub Pages.
@@ -90,7 +91,8 @@ test/               # Unit-Tests (npm test)
 
 - **Tippen** klappt Ordner auf/zu bzw. öffnet Datei-Details (Bottom Sheet); der Griff oben am Sheet oder Tippen außerhalb schließt es wieder (Swipe nach unten ebenfalls).
 - **Pinch** zoomt, **Ziehen** verschiebt die Karte.
-- Die App ist als Web-App auf dem Homescreen installierbar (Viewport `viewport-fit=cover`, `theme-color`).
+- **PWA installieren:** Im mobilen Browser das Menü öffnen → **„Zum Homescreen hinzufügen“** (iOS Safari: Teilen → „Zum Home-Bildschirm“). Danach startet CodeAtlas wie eine native App im Vollbild – die App-Shell ist offline verfügbar.
+- **Hard-Reload** nach Updates machen (Cache leeren), sonst sieht man ggf. eine alte Version.
 
 ## Hinweise
 
