@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { parseRepoInput, parseLocationHash, parseWebTarget, WEB_PROXIES, AppError } from '../src/api.js';
+import { parseRepoInput, parseLocationHash, parseWebTarget, parseSitemapText, WEB_PROXIES, AppError } from '../src/api.js';
 import { buildTree, buildWebTree, countFiles } from '../src/tree.js';
 import { languageOfFile, colorOfFile, isTextFile } from '../src/linguist.js';
 import { formatBytes, escapeHtml, estimateLines } from '../src/format.js';
@@ -107,6 +107,37 @@ test('isTextFile erkennt Text- und Binärdateien', () => {
   assert.equal(isTextFile('data.csv'), true);
   assert.equal(isTextFile('logo.png'), false);
   assert.equal(isTextFile('archive.zip'), false);
+});
+
+test('parseSitemapText parst gültiges urlset-XML', () => {
+  const xml = `<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+    <url><loc>https://example.com/</loc></url>
+    <url><loc>https://example.com/docs/a</loc></url>
+  </urlset>`;
+  const r = parseSitemapText(xml);
+  assert.deepEqual(r.sitemaps, []);
+  assert.deepEqual(r.urls, ['https://example.com/', 'https://example.com/docs/a']);
+});
+
+test('parseSitemapText ist tolerant bei kaputtem XML (BOM, Leerzeichen, unescaped &)', () => {
+  const broken = '﻿\n  <?xml version="1.0"?><urlset><url><loc>https://example.com/a?x=1&y=2</loc></url></urlset>';
+  const r = parseSitemapText(broken);
+  assert.deepEqual(r.urls, ['https://example.com/a?x=1&y=2']);
+});
+
+test('parseSitemapText erkennt Sitemap-Index und liest Kind-Sitemaps', () => {
+  const xml = `<sitemapindex><sitemap><loc>https://example.com/sitemap-1.xml</loc></sitemap>
+    <sitemap><loc>/sitemap-2.xml</loc></sitemap></sitemapindex>`;
+  const r = parseSitemapText(xml);
+  assert.deepEqual(r.sitemaps, ['https://example.com/sitemap-1.xml', '/sitemap-2.xml']);
+  assert.deepEqual(r.urls, []);
+});
+
+test('parseSitemapText: HTML-Fallback liest href-Links (HTML-Sitemap/Soft-404)', () => {
+  const html = '<html><body><a href="/docs">Docs</a><a href="https://other.com/x">ext</a></body></html>';
+  const r = parseSitemapText(html);
+  assert.deepEqual(r.urls, ['/docs', 'https://other.com/x']);
+  assert.deepEqual(parseSitemapText('garbage ohne alles').urls, []);
 });
 
 test('WEB_PROXIES: Fallback-Kette baut Proxy-URLs korrekt', () => {

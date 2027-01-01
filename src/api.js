@@ -181,9 +181,35 @@ const MAX_PAGES = 5000;
 const MAX_SITEMAPS = 50;
 
 /**
+ * Tolerantes Sitemap-Parsing per Regex (reine Funktion, ohne DOMParser):
+ * - liest <loc>-Einträge auch aus leicht kaputtem XML (führendes BOM/Leerzeichen,
+ *   unescaped &, fehlende Namespaces) – DOMParser würde hier "parsererror" werfen
+ * - unterscheidet Sitemap-Index (<sitemapindex>) von URL-Set (<urlset>)
+ * - Fallback: HTML-Seiten (z. B. HTML-Sitemap oder Soft-404) -> href-Links
+ */
+export function parseSitemapText(text) {
+  const cleaned = String(text || '').replace(/^﻿/, '');
+  const result = { sitemaps: [], urls: [] };
+  const locs = [...cleaned.matchAll(/<loc>\s*([^<]+?)\s*<\/loc>/gi)].map((m) => m[1].trim());
+  const isIndex = /<sitemapindex[\s>]/i.test(cleaned);
+  const isUrlset = /<urlset[\s>]/i.test(cleaned);
+  for (const loc of locs) {
+    if (isIndex && !isUrlset) result.sitemaps.push(loc);
+    else result.urls.push(loc);
+  }
+  if (locs.length === 0) {
+    // HTML-Fallback: alle href-Links einsammeln (HTML-Sitemap / Fehlerseite)
+    for (const m of cleaned.matchAll(/<a\s[^>]*href=["']([^"']+)["']/gi)) {
+      result.urls.push(m[1].trim());
+    }
+  }
+  return result;
+}
+
+/**
  * Ermittelt die Seiten-Struktur einer Website – komplett regelbasiert:
  * robots.txt (Sitemap:-Zeilen) bzw. /sitemap.xml, rekursiv über Sitemap-Indizes,
- * plus (optional, falls CORS es erlaubt) interne Links der Startseite.
+ * plus (optional) interne Links der Startseite.
  */
 export async function fetchSitePages(url) {
   const origin = url.origin;
@@ -191,27 +217,34 @@ export async function fetchSitePages(url) {
 
   async function readSitemap(sitemapUrl, depth) {
     const text = await fetchWebText(sitemapUrl);
-    const doc = new DOMParser().parseFromString(text, 'text/xml');
-    if (doc.querySelector('parsererror')) throw new AppError('Sitemap ist kein gültiges XML.');
-    const childSitemaps = [...doc.querySelectorAll('sitemap > loc')].map((e) => e.textContent.trim());
-    if (childSitemaps.length > 0 && depth < 2) {
-      for (const loc of childSitemaps.slice(0, MAX_SITEMAPS)) {
+    const { sitemaps, urls } = parseSitemapText(text);
+    if (sitemaps.length > 0 && depth < 2) {
+      for (const loc of sitemaps.slice(0, MAX_SITEMAPS)) {
         try {
-          await readSitemap(loc, depth + 1);
+          await readSitemap(new URL(loc, sitemapUrl).href, depth + 1);
         } catch {
           // einzelne Sub-Sitemaps dürfen scheitern
         }
       }
       return;
     }
-    for (const loc of doc.querySelectorAll('url > loc')) {
+    let added = 0;
+    for (const u of urls) {
       try {
-        const parsed = new URL(loc.textContent.trim());
-        if (parsed.origin === origin) pages.add(parsed.href.split('#')[0]);
+        const parsed = new URL(u, sitemapUrl); // relative <loc> erlauben
+        if (parsed.origin === origin) {
+          pages.add(parsed.href.split('#')[0]);
+          added += 1;
+        }
       } catch {
-        // ungültige <loc> ignorieren
+        // ungültige loc ignorieren
       }
       if (pages.size >= MAX_PAGES) return;
+    }
+    if (sitemaps.length === 0 && added === 0) {
+      throw new AppError(
+        `„${sitemapUrl}“ enthält keine verwertbaren URLs (weder <loc>-Einträge noch Links – kein gültiges Sitemap-XML).`,
+      );
     }
   }
 
@@ -245,13 +278,12 @@ export async function fetchSitePages(url) {
     );
   }
 
-  // Zusatz: interne Links der Startseite einsammeln (nur wenn CORS es erlaubt).
+  // Zusatz: interne Links der Startseite einsammeln (nur wenn erreichbar).
   try {
     const html = await fetchWebText(`${origin}/`);
-    const doc = new DOMParser().parseFromString(html, 'text/html');
-    for (const a of doc.querySelectorAll('a[href]')) {
+    for (const href of parseSitemapText(html).urls) {
       try {
-        const u = new URL(a.getAttribute('href'), origin);
+        const u = new URL(href, origin);
         if (u.origin === origin && u.pathname !== '/') pages.add(u.href.split('#')[0]);
       } catch {
         // ungültige hrefs ignorieren
