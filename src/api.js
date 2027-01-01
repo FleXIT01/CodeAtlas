@@ -132,27 +132,57 @@ export function parseWebTarget(input) {
   return url;
 }
 
-/** Generischer Text-Fetch (Webseiten-Modus) mit freundlichen Fehlern. */
-export async function fetchWebText(url) {
-  // 1) Direkt versuchen (scheitert bei fehlendem CORS-Header mit TypeError).
+/**
+ * Generischer Text-Fetch (Webseiten-Modus).
+ * - HTTP 4xx (außer 429) failen sofort ohne Proxy-Kette (z. B. 404: robots.txt fehlt – normal).
+ * - CORS/Netzwerk/Timeout/5xx -> Proxy-Fallback (falls allowProxy).
+ * - Sitemap/robots-Totalausfall -> Origin-Cooldown (5 min), damit nicht weitergehammert wird.
+ */
+export async function fetchWebText(url, { allowProxy = true } = {}) {
+  const origin = originOf(url);
+  if (origin && originCooldown.has(origin)) {
+    softFailures += 1;
+    throw new AppError(`„${url}“ – Origin im Cooldown (zuletzt fehlgeschlagen, retry in <5 min).`);
+  }
   try {
     return await fetchWithTimeout(url);
-  } catch {
-    // CORS/Netzwerk blockiert -> Fallback über öffentliche Reader-Proxies
+  } catch (err) {
+    if (err instanceof AppError && /^HTTP 4(?!29)/.test(err.message)) {
+      // 404/403/...: Proxy-Retry wäre zwecklos -> direkt fehlschlagen, leise zählen
+      softFailures += 1;
+      throw err;
+    }
+    // TypeError (CORS/Netzwerk), AbortError (Timeout), HTTP 5xx/429 -> Proxy-Kette
   }
-  // 2) Öffentliche Proxies der Reihe nach probieren.
-  for (const build of WEB_PROXIES) {
-    try {
-      return await fetchWithTimeout(build(url));
-    } catch {
-      // nächster Proxy
+  if (allowProxy) {
+    for (const build of WEB_PROXIES) {
+      try {
+        return await fetchWithTimeout(build(url));
+      } catch {
+        // nächster Proxy
+      }
     }
   }
+  if (origin && /sitemap|robots/i.test(new URL(url).pathname)) {
+    originCooldown.set(origin, Date.now());
+  }
   softFailures += 1;
-  throw new AppError(`„${url}“ nicht erreichbar (direkt + alle Proxy-Reader fehlgeschlagen).`);
+  throw new AppError(`„${url}“ nicht erreichbar (direkt + Proxy-Reader fehlgeschlagen).`);
 }
 
 const FETCH_TIMEOUT_MS = 8000;
+// Circuit Breaker: nach Totalausfall eines Sitemap/robots-Abrufs pro Origin
+// für 5 Minuten keine weiteren Netzwerkversuche für diese Origin.
+const ORIGIN_COOLDOWN_MS = 5 * 60 * 1000;
+const originCooldown = new Map();
+
+function originOf(u) {
+  try {
+    return new URL(u).origin;
+  } catch {
+    return null;
+  }
+}
 
 async function fetchWithTimeout(url) {
   const ctrl = new AbortController();
@@ -226,10 +256,10 @@ export async function fetchSitePages(url) {
   // Request-Budget: begrenzt die Zahl der logischen Abrufe pro Lauf,
   // damit Proxy-Ketten nicht Dutzende Fehlversuche produzieren.
   let budget = 12;
-  async function limitedFetch(target) {
+  async function limitedFetch(target, opts) {
     if (budget <= 0) throw new AppError('Request-Budget erreicht');
     budget -= 1;
-    return fetchWebText(target);
+    return fetchWebText(target, opts);
   }
 
   async function readSitemap(sitemapUrl, depth) {
@@ -267,7 +297,8 @@ export async function fetchSitePages(url) {
 
   const sitemapUrls = [];
   try {
-    const robots = await limitedFetch(`${origin}/robots.txt`);
+    // robots.txt ist optional und 404 ist normal -> kein Proxy-Fallback nötig.
+    const robots = await limitedFetch(`${origin}/robots.txt`, { allowProxy: false });
     for (const line of robots.split('\n')) {
       const m = line.match(/^sitemap:\s*(\S+)/i);
       if (m && /^https?:\/\//i.test(m[1])) sitemapUrls.push(m[1]);

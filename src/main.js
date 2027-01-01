@@ -84,11 +84,31 @@ const CACHE_TTL_MS = 5 * 60 * 1000;
 
 let currentCtx = null; // { kind:'repo', owner, repo } oder { kind:'web', origin, host }
 
+// Memo-Cache für Web-Vorschauen (2 min): wiederholtes Klicken auf dieselbe Seite
+// hämmert nicht erneut dieselbe (evtl. CORS-blockierte) URL.
+const webTextCache = new Map();
+const WEB_TEXT_CACHE_TTL = 2 * 60 * 1000;
+
 const panel = new Panel($('panel'), $('panel-content'), $('panel-close'), {
-  fetchText: (ctx, path) =>
-    ctx && ctx.kind === 'web'
-      ? fetchWebText(`${ctx.origin}/${path}`)
-      : fetchFileText(ctx.owner, ctx.repo, path),
+  fetchText: (ctx, path) => {
+    if (ctx && ctx.kind === 'web') {
+      const u = `${ctx.origin}/${path}`;
+      const hit = webTextCache.get(u);
+      if (hit && Date.now() - hit.at < WEB_TEXT_CACHE_TTL) {
+        return hit.error ? Promise.reject(hit.error) : Promise.resolve(hit.text);
+      }
+      return fetchWebText(u)
+        .then((text) => {
+          webTextCache.set(u, { at: Date.now(), text });
+          return text;
+        })
+        .catch((error) => {
+          webTextCache.set(u, { at: Date.now(), error });
+          throw error;
+        });
+    }
+    return fetchFileText(ctx.owner, ctx.repo, path);
+  },
   handleEl: $('panel-handle'),
 });
 
