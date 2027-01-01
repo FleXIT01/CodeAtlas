@@ -7,6 +7,8 @@ CodeAtlas visualisiert **jedes öffentliche GitHub-Repository als interaktive Mi
 - **Eingabe:** GitHub-URL (z. B. `https://github.com/vitejs/vite`), `git@github.com:user/repo.git` oder `user/repo` einfügen → `owner/repo` wird geparst und der Baum über `GET /repos/{owner}/{repo}/git/trees/HEAD?recursive=1` geladen.
 - **Mindmap:** Wurzel = Repo-Name, Äste = Ordner, Blätter = Dateien. Klick auf einen Ordner klappt ihn ein/aus.
 - **Farbcodierung** der Dateien nach Sprache mit den GitHub-Linguist-Farben (`.js` gelb, `.py` blau, `.md`, `.json` …).
+- **Größenkodierung:** Ordner-Dreieck und Datei-Punkte wachsen logarithmisch mit (aggregierter) Größe – große Brocken sind sofort sichtbar.
+- **Fokus-Modus:** Doppelklick auf einen Ordner (oder Taste `f` auf ausgewähltem Ordner) zeigt nur dessen Teilbaum als neue Wurzel; Klick auf den Repo-Namen in der Breadcrumb oder `Esc` kehrt zurück.
 - **Metadaten:** Dateigröße neben jeder Datei; Ordner zeigen aggregierte Größe + Anzahl Dateien.
 - **Zoom & Pan:** Mausrad-Zoom, Drag zum Verschieben; auf Touch-Geräten Tippen zum Aufklappen und Pinch zum Zoomen.
 - **Suche/Filter:** hebt passende Dateien/Ordner hervor und klappt deren Elternordner automatisch auf; **Enter** springt zyklisch zum nächsten Treffer.
@@ -41,7 +43,10 @@ Weitere Kommandos:
 ```bash
 npm run build     # Produktions-Build nach dist/
 npm run preview   # Build lokal testen
+npm test          # Unit-Tests der Kernlogik (node --test, ohne Browser)
 ```
+
+**CI:** `.github/workflows/ci.yml` führt bei jedem Push/PR `npm ci`, `npm test` und `npm run build` aus. **Pages:** `.github/workflows/deploy.yml` deployt `dist/` nach GitHub Pages.
 
 ## Am Handy testen (wichtig: nicht localhost!)
 

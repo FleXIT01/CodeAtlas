@@ -34,6 +34,7 @@ export class MindMap {
     this.onBackgroundClick = onBackgroundClick || (() => {});
     this.onSelect = onSelect || (() => {});
     this.root = null;
+    this.viewRoot = null; // im Fokus-Modus: angezeigter Teilbaum
     this.byPath = new Map();
     this.collapsed = new Set();
     this.query = '';
@@ -66,6 +67,7 @@ export class MindMap {
   /** Setzt den neuen Wurzelknoten und rendert die Mindmap. */
   setData(root) {
     this.root = root;
+    this.viewRoot = root;
     this.byPath = new Map();
     this.collapsed = new Set();
     this._selectedPath = root ? root.path : null;
@@ -148,7 +150,7 @@ export class MindMap {
       }
       return node._y;
     };
-    if (this.root) walk(this.root, 0);
+    if (this.viewRoot) walk(this.viewRoot, 0);
     this._nodes = nodes;
     this._rowCount = row;
   }
@@ -204,9 +206,14 @@ export class MindMap {
 
       if (node.type === 'tree') {
         const open = this._isOpen(node);
+        // Größenkodierung: Dreieck wächst logarithmisch mit der Ordner-Gesamtgröße.
+        const s = 1 + Math.min(2.4, Math.log10((node.totalSize || 0) + 1) * 0.5);
+        const pts = [[0, -5], [0, 5], [9, 0]]
+          .map(([x, y]) => `${(4.5 + (x - 4.5) * s).toFixed(2)},${(y * s).toFixed(2)}`)
+          .join(' ');
         const icon = el('polygon', {
           class: 'folder-icon',
-          points: '0,-5 0,5 9,0',
+          points: pts,
           transform: open ? 'rotate(90 4.5 0)' : '',
         });
         g.appendChild(icon);
@@ -217,7 +224,9 @@ export class MindMap {
         label.appendChild(meta);
         g.appendChild(label);
       } else {
-        g.appendChild(el('circle', { class: 'dot', r: 5, fill: colorOfFile(node.name) }));
+        // Größenkodierung: Punkt-Radius wächst logarithmisch mit der Dateigröße.
+        const r = Math.min(9, 3 + Math.log10((node.size || 0) + 1) * 0.9);
+        g.appendChild(el('circle', { class: 'dot', r: r.toFixed(2), fill: colorOfFile(node.name) }));
         const label = el('text', { x: 14, y: 4 });
         label.appendChild(document.createTextNode(truncate(node.name, LABEL_MAX)));
         const meta = el('tspan', { class: 'meta' });
@@ -277,6 +286,10 @@ export class MindMap {
   focusNode(path) {
     const node = this.byPath.get(path);
     if (!node) return;
+    if (this.isFocused()) {
+      this.viewRoot = this.root;
+      this.collapsed.clear();
+    }
     let p = node.parent;
     while (p && p.path) {
       this.collapsed.delete(p.path);
@@ -285,6 +298,31 @@ export class MindMap {
     this.render();
     this.select(node.path);
     this._ensureVisible(node);
+  }
+
+  // --- Fokus-Modus (nur ein Teilbaum als Wurzel anzeigen) --------------------
+
+  isFocused() {
+    return !!(this.root && this.viewRoot && this.viewRoot !== this.root);
+  }
+
+  _enterFocus(node) {
+    if (!node || node.type !== 'tree' || node === this.root) return;
+    this.viewRoot = node;
+    this.collapsed.clear();
+    this.render();
+    this.select(node.path);
+    this.fit();
+  }
+
+  exitFocus() {
+    if (!this.isFocused()) return false;
+    this.viewRoot = this.root;
+    this.collapsed.clear();
+    this.render();
+    this.select(this.root.path);
+    this.fit();
+    return true;
   }
 
   /** Springt zum nächsten Such-Treffer (Enter in der Suche). */
@@ -415,7 +453,7 @@ export class MindMap {
    */
   handleKey(e) {
     if (!this.root || !this._nodes || this._nodes.length === 0) return false;
-    const keys = ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Enter', '+', '-', '='];
+    const keys = ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Enter', '+', '-', '=', 'f', 'F'];
     if (!keys.includes(e.key)) return false;
     e.preventDefault();
 
@@ -448,6 +486,10 @@ export class MindMap {
         break;
       case 'Enter':
         if (node) this._activate(node);
+        return true;
+      case 'f':
+      case 'F':
+        if (node && node.type === 'tree') this._enterFocus(node);
         return true;
       case '+':
       case '=':
@@ -570,6 +612,14 @@ export class MindMap {
 
     // Long-Press-Kontextmenü auf Touch-Geräten unterdrücken.
     svg.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    // Doppelklick auf einen Ordner: Fokus-Modus (nur dieser Teilbaum als Wurzel).
+    svg.addEventListener('dblclick', (e) => {
+      const g = e.target.closest ? e.target.closest('g.node') : null;
+      if (!g) return;
+      const node = this.byPath.get(g.getAttribute('data-path'));
+      if (node && node.type === 'tree') this._enterFocus(node);
+    });
 
     // Scroll-Zoom mit der Maus (nicht passiv, damit die Seite nicht scrollt).
     svg.addEventListener(

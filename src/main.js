@@ -98,9 +98,10 @@ function renderBreadcrumb(node) {
     bc.hidden = true;
     return;
   }
+  // Kette inkl. Repo-Wurzel (path '') – Klick auf die Wurzel verlässt den Fokus-Modus.
   const chain = [];
   let p = node;
-  while (p && p.path) {
+  while (p) {
     chain.unshift(p);
     p = p.parent;
   }
@@ -347,6 +348,10 @@ els.exportPng.addEventListener('click', async () => {
 
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
+    if (mindmap.isFocused()) {
+      mindmap.exitFocus();
+      return;
+    }
     panel.hide();
     if (els.search.value) {
       els.search.value = '';
