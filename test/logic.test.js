@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { parseRepoInput, parseLocationHash, parseWebTarget, AppError } from '../src/api.js';
+import { parseRepoInput, parseLocationHash, parseWebTarget, WEB_PROXIES, AppError } from '../src/api.js';
 import { buildTree, buildWebTree, countFiles } from '../src/tree.js';
 import { languageOfFile, colorOfFile, isTextFile } from '../src/linguist.js';
 import { formatBytes, escapeHtml, estimateLines } from '../src/format.js';
@@ -107,6 +107,16 @@ test('isTextFile erkennt Text- und Binärdateien', () => {
   assert.equal(isTextFile('data.csv'), true);
   assert.equal(isTextFile('logo.png'), false);
   assert.equal(isTextFile('archive.zip'), false);
+});
+
+test('WEB_PROXIES: Fallback-Kette baut Proxy-URLs korrekt', () => {
+  assert.equal(WEB_PROXIES.length >= 2, true);
+  assert.equal(
+    WEB_PROXIES[0]('https://example.com/sitemap.xml'),
+    'https://api.allorigins.win/raw?url=https%3A%2F%2Fexample.com%2Fsitemap.xml',
+  );
+  assert.match(WEB_PROXIES[1]('https://example.com/'), /^https:\/\/corsproxy\.io\/\?url=/);
+  assert.match(WEB_PROXIES[WEB_PROXIES.length - 1]('https://example.com/'), /^https:\/\/r\.jina\.ai\//);
 });
 
 test('estimateLines skaliert mit k-Suffix', () => {

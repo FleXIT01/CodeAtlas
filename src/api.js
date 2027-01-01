@@ -134,15 +134,48 @@ export function parseWebTarget(input) {
 
 /** Generischer Text-Fetch (Webseiten-Modus) mit freundlichen Fehlern. */
 export async function fetchWebText(url) {
-  let res;
+  // 1) Direkt versuchen (scheitert bei fehlendem CORS-Header mit TypeError).
   try {
-    res = await fetch(url);
+    return await fetchWithTimeout(url);
   } catch {
-    throw new AppError(`„${url}“ ist aus dem Browser nicht erreichbar (Netzwerk oder CORS blockiert).`);
+    // CORS/Netzwerk blockiert -> Fallback über öffentliche Reader-Proxies
   }
-  if (!res.ok) throw new AppError(`HTTP ${res.status} für ${url}`);
-  return res.text();
+  // 2) Öffentliche Proxies der Reihe nach probieren.
+  const errors = [];
+  for (const build of WEB_PROXIES) {
+    try {
+      return await fetchWithTimeout(build(url));
+    } catch (err) {
+      errors.push(err && err.message ? err.message : String(err));
+    }
+  }
+  throw new AppError(
+    `„${url}“ nicht erreichbar – weder direkt noch über die Proxy-Reader (${errors.join('; ')}).`,
+  );
 }
+
+const FETCH_TIMEOUT_MS = 15000;
+
+async function fetchWithTimeout(url) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, { signal: ctrl.signal });
+    if (!res.ok) throw new AppError(`HTTP ${res.status} für ${url}`);
+    return await res.text();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Öffentliche Reader-/CORS-Proxies als Fallback, wenn der Zielserver keinen
+// CORS-Header sendet. Reihenfolge: Roh-HTML zuerst (für DOMParser/XML), Text zuletzt.
+// Hinweis: Dabei wird die abgerufene URL an den jeweiligen Proxy-Dienst übertragen.
+export const WEB_PROXIES = [
+  (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`,
+  (u) => `https://corsproxy.io/?url=${encodeURIComponent(u)}`,
+  (u) => `https://r.jina.ai/${u}`,
+];
 
 const MAX_PAGES = 5000;
 const MAX_SITEMAPS = 50;
@@ -207,8 +240,8 @@ export async function fetchSitePages(url) {
   }
   if (!anyOk) {
     throw new AppError(
-      `Keine Sitemap erreichbar (${lastErr ? lastErr.message : 'unbekannter Fehler'}). ` +
-        'Viele Server erlauben Cross-Origin-Zugriff (CORS) nicht – ohne Sitemap kann der Browser die Seite nicht direkt lesen.',
+      'Keine Sitemap erreichbar – weder direkt noch über die Proxy-Reader ' +
+        `(allorigins, corsproxy, r.jina.ai). Letzter Fehler: ${lastErr ? lastErr.message : 'unbekannter Fehler'}`,
     );
   }
 
