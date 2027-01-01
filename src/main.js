@@ -10,6 +10,8 @@ import {
   fetchFileText,
   fetchSitePages,
   fetchWebText,
+  getSoftFailures,
+  resetSoftFailures,
   initGithubToken,
   setGithubToken,
   hasGithubToken,
@@ -232,6 +234,7 @@ function applyData({ root, languages, truncated }, owner, repo, focusPath = null
 // --- Website-Modus: normale Webseiten als Mindmap (via sitemap.xml) -----------
 
 async function loadWebsite(url, focusPath = null) {
+  resetSoftFailures();
   const key = `web:${url.host}${url.pathname}`;
   updateHashWeb(url, focusPath);
 
@@ -248,6 +251,10 @@ async function loadWebsite(url, focusPath = null) {
     const entry = { root, pagesCount: pages.length, at: Date.now() };
     cache.set(key.toLowerCase(), entry);
     applyWebData(entry, url, focusPath);
+    // Optionale Abrufe (robots.txt, Sub-Sitemaps, Startseite) dürfen fehlschlagen:
+    // eine kompakte Info statt vieler Einzelfehler.
+    const fails = getSoftFailures();
+    if (fails > 0) showInfo(`${fails} optionale Abrufe fehlgeschlagen (CORS/Proxy/Limit) – Ergebnis evtl. unvollständig.`);
   } catch (err) {
     showError(err instanceof AppError ? err.message : `Unbekannter Fehler: ${err.message}`);
   } finally {
@@ -324,12 +331,22 @@ function setLoading(loading) {
 
 let toastTimer = null;
 function showError(message) {
+  showToast(message, false);
+}
+
+// Info-Meldung (neutral blau) für weiche Hinweise, z. B. teilweise fehlgeschlagene Abrufe.
+function showInfo(message) {
+  showToast(message, true);
+}
+
+function showToast(message, info) {
   els.errorToast.textContent = message;
+  els.errorToast.classList.toggle('info', !!info);
   els.errorToast.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     els.errorToast.hidden = true;
-  }, 8000);
+  }, info ? 6000 : 8000);
 }
 
 // --- Hash-Links (#github.com/user/repo[@pfad] oder #example.com/pfad[@seite]) --

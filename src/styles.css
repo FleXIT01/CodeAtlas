@@ -487,6 +487,12 @@ button, input, .chip { touch-action: manipulation; }
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 
+.error-toast.info {
+  border-color: var(--accent);
+  background: rgba(88, 166, 255, 0.12);
+  color: var(--text);
+}
+
 /* --- Seitenpanel / Bottom Sheet -------------------------------------------- */
 
 .panel {

@@ -141,20 +141,18 @@ export async function fetchWebText(url) {
     // CORS/Netzwerk blockiert -> Fallback über öffentliche Reader-Proxies
   }
   // 2) Öffentliche Proxies der Reihe nach probieren.
-  const errors = [];
   for (const build of WEB_PROXIES) {
     try {
       return await fetchWithTimeout(build(url));
-    } catch (err) {
-      errors.push(err && err.message ? err.message : String(err));
+    } catch {
+      // nächster Proxy
     }
   }
-  throw new AppError(
-    `„${url}“ nicht erreichbar – weder direkt noch über die Proxy-Reader (${errors.join('; ')}).`,
-  );
+  softFailures += 1;
+  throw new AppError(`„${url}“ nicht erreichbar (direkt + alle Proxy-Reader fehlgeschlagen).`);
 }
 
-const FETCH_TIMEOUT_MS = 15000;
+const FETCH_TIMEOUT_MS = 8000;
 
 async function fetchWithTimeout(url) {
   const ctrl = new AbortController();
@@ -206,24 +204,43 @@ export function parseSitemapText(text) {
   return result;
 }
 
+// --- Weiche Fehler zählen (für eine kompakte Sammel-Meldung in der UI) ------
+
+let softFailures = 0;
+export function getSoftFailures() {
+  return softFailures;
+}
+export function resetSoftFailures() {
+  softFailures = 0;
+}
+
 /**
  * Ermittelt die Seiten-Struktur einer Website – komplett regelbasiert:
  * robots.txt (Sitemap:-Zeilen) bzw. /sitemap.xml, rekursiv über Sitemap-Indizes,
  * plus (optional) interne Links der Startseite.
+ * Optionale Abrufe werfen keine harten Fehler, sondern zählen als "soft failure".
  */
 export async function fetchSitePages(url) {
   const origin = url.origin;
   const pages = new Set();
+  // Request-Budget: begrenzt die Zahl der logischen Abrufe pro Lauf,
+  // damit Proxy-Ketten nicht Dutzende Fehlversuche produzieren.
+  let budget = 12;
+  async function limitedFetch(target) {
+    if (budget <= 0) throw new AppError('Request-Budget erreicht');
+    budget -= 1;
+    return fetchWebText(target);
+  }
 
   async function readSitemap(sitemapUrl, depth) {
-    const text = await fetchWebText(sitemapUrl);
+    const text = await limitedFetch(sitemapUrl);
     const { sitemaps, urls } = parseSitemapText(text);
     if (sitemaps.length > 0 && depth < 2) {
       for (const loc of sitemaps.slice(0, MAX_SITEMAPS)) {
         try {
           await readSitemap(new URL(loc, sitemapUrl).href, depth + 1);
         } catch {
-          // einzelne Sub-Sitemaps dürfen scheitern
+          // einzelne Sub-Sitemaps dürfen scheitern (soft)
         }
       }
       return;
@@ -250,19 +267,19 @@ export async function fetchSitePages(url) {
 
   const sitemapUrls = [];
   try {
-    const robots = await fetchWebText(`${origin}/robots.txt`);
+    const robots = await limitedFetch(`${origin}/robots.txt`);
     for (const line of robots.split('\n')) {
       const m = line.match(/^sitemap:\s*(\S+)/i);
-      if (m) sitemapUrls.push(m[1]);
+      if (m && /^https?:\/\//i.test(m[1])) sitemapUrls.push(m[1]);
     }
   } catch {
-    // robots.txt ist optional
+    // robots.txt ist optional (soft)
   }
   if (sitemapUrls.length === 0) sitemapUrls.push(`${origin}/sitemap.xml`);
 
   let anyOk = false;
   let lastErr = null;
-  for (const sm of sitemapUrls.slice(0, 10)) {
+  for (const sm of sitemapUrls.slice(0, 5)) {
     try {
       await readSitemap(sm, 0);
       anyOk = true;
@@ -273,25 +290,28 @@ export async function fetchSitePages(url) {
   }
   if (!anyOk) {
     throw new AppError(
-      'Keine Sitemap erreichbar – weder direkt noch über die Proxy-Reader ' +
-        `(allorigins, corsproxy, r.jina.ai). Letzter Fehler: ${lastErr ? lastErr.message : 'unbekannter Fehler'}`,
+      `Keine Sitemap erreichbar (direkt + Proxy-Reader allorigins/corsproxy/r.jina.ai, ${12 - budget} Abrufe versucht). ` +
+        `Letzter Fehler: ${lastErr ? lastErr.message : 'unbekannt'}`,
     );
   }
 
-  // Zusatz: interne Links der Startseite einsammeln (nur wenn erreichbar).
-  try {
-    const html = await fetchWebText(`${origin}/`);
-    for (const href of parseSitemapText(html).urls) {
-      try {
-        const u = new URL(href, origin);
-        if (u.origin === origin && u.pathname !== '/') pages.add(u.href.split('#')[0]);
-      } catch {
-        // ungültige hrefs ignorieren
+  // Zusatz: interne Links der Startseite einsammeln – nur wenn noch Budget und
+  // nicht schon genug Seiten gefunden wurden.
+  if (budget > 0 && pages.size < 500) {
+    try {
+      const html = await limitedFetch(`${origin}/`);
+      for (const href of parseSitemapText(html).urls) {
+        try {
+          const u = new URL(href, origin);
+          if (u.origin === origin && u.pathname !== '/') pages.add(u.href.split('#')[0]);
+        } catch {
+          // ungültige hrefs ignorieren
+        }
+        if (pages.size >= MAX_PAGES) break;
       }
-      if (pages.size >= MAX_PAGES) break;
+    } catch {
+      // optional (soft) – Sitemap allein reicht
     }
-  } catch {
-    // optional – Sitemap allein reicht
   }
 
   if (pages.size === 0) throw new AppError('Sitemap gefunden, aber keine Seiten-URLs enthalten.');
