@@ -22,7 +22,7 @@ export function buildTree(treeItems) {
       name,
       path: item.path,
       type: item.type, // 'tree' = Ordner, 'blob' = Datei
-      size: item.type === 'blob' ? item.size || 0 : 0,
+      size: item.type === 'blob' ? (item.size ?? null) : 0, // null = unbekannt (Webseiten)
       children: item.type === 'tree' ? [] : undefined,
       parent: null,
     };
@@ -69,4 +69,34 @@ function aggregate(node) {
 /** Zählt alle Dateien im Baum (für Performance-Entscheidungen). */
 export function countFiles(node) {
   return node.fileCount || 0;
+}
+
+/**
+ * Baut aus einer Liste von Seiten-URLs einer Website einen Baum:
+ * Host = Wurzel, Pfad-Segmente = Ordner, Seite = Blatt (Größe unbekannt -> null).
+ */
+export function buildWebTree(host, pageUrls) {
+  const items = [];
+  const dirs = new Set();
+  const filePaths = new Set();
+  for (const p of pageUrls) {
+    let path;
+    try {
+      path = decodeURIComponent(new URL(p).pathname).replace(/^\/+|\/+$/g, '');
+    } catch {
+      continue;
+    }
+    if (!path) path = '(Startseite)';
+    filePaths.add(path);
+    items.push({ path, type: 'blob', size: null });
+    // Implizite Zwischenordner (im GitHub-Tree wären sie explizite Einträge).
+    const segs = path.split('/');
+    for (let i = 1; i < segs.length; i += 1) dirs.add(segs.slice(0, i).join('/'));
+  }
+  for (const d of dirs) {
+    if (!filePaths.has(d)) items.push({ path: d, type: 'tree' });
+  }
+  const root = buildTree(items);
+  root.name = host;
+  return root;
 }

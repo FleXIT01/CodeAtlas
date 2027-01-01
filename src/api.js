@@ -97,15 +97,140 @@ async function githubFetch(url) {
 }
 
 /**
- * Parst den Location-Hash: #github.com/owner/repo oder #github.com/owner/repo@pfad/zu/datei
- * Liefert { ownerRepo, path } oder null.
+ * Parst den Location-Hash:
+ *  - #github.com/owner/repo oder #github.com/owner/repo@pfad/zu/datei  -> { kind: 'repo', ... }
+ *  - #example.com/docs/... (Webseite)                                  -> { kind: 'web', target }
  */
 export function parseLocationHash(hash) {
-  const m = String(hash || '').match(
-    /^#github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)(?:@(.+))?$/i,
-  );
-  if (!m) return null;
-  return { ownerRepo: m[1], path: m[2] ? decodeURIComponent(m[2]) : null };
+  const h = String(hash || '');
+  let m = h.match(/^#github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)(?:@(.+))?$/i);
+  if (m) return { kind: 'repo', ownerRepo: m[1], path: m[2] ? decodeURIComponent(m[2]) : null };
+  m = h.match(/^#([A-Za-z0-9.-]+(?::\d+)?(?:\/[^\s@]*)?)$/);
+  if (m) return { kind: 'web', target: m[1] };
+  return null;
+}
+
+// --- Website-Modus: Struktur normaler Webseiten (deterministisch via Sitemap) ---
+
+/** Parst eine beliebige Webseiten-Adresse (mit oder ohne Schema) zu einem URL-Objekt. */
+export function parseWebTarget(input) {
+  let s = String(input || '').trim().replace(/\/+$/, '');
+  if (!s) throw new AppError('Bitte eine URL eingeben, z. B. https://example.com');
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) s = `https://${s}`;
+  let url;
+  try {
+    url = new URL(s);
+  } catch {
+    throw new AppError(`Ungültige URL: „${input}“.`);
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    throw new AppError('Nur http/https-Adressen sind erlaubt.');
+  }
+  if (!url.hostname.includes('.') && url.hostname !== 'localhost') {
+    throw new AppError('Ungültige Adresse – Host ohne Domain (z. B. „example.com“).');
+  }
+  return url;
+}
+
+/** Generischer Text-Fetch (Webseiten-Modus) mit freundlichen Fehlern. */
+export async function fetchWebText(url) {
+  let res;
+  try {
+    res = await fetch(url);
+  } catch {
+    throw new AppError(`„${url}“ ist aus dem Browser nicht erreichbar (Netzwerk oder CORS blockiert).`);
+  }
+  if (!res.ok) throw new AppError(`HTTP ${res.status} für ${url}`);
+  return res.text();
+}
+
+const MAX_PAGES = 5000;
+const MAX_SITEMAPS = 50;
+
+/**
+ * Ermittelt die Seiten-Struktur einer Website – komplett regelbasiert:
+ * robots.txt (Sitemap:-Zeilen) bzw. /sitemap.xml, rekursiv über Sitemap-Indizes,
+ * plus (optional, falls CORS es erlaubt) interne Links der Startseite.
+ */
+export async function fetchSitePages(url) {
+  const origin = url.origin;
+  const pages = new Set();
+
+  async function readSitemap(sitemapUrl, depth) {
+    const text = await fetchWebText(sitemapUrl);
+    const doc = new DOMParser().parseFromString(text, 'text/xml');
+    if (doc.querySelector('parsererror')) throw new AppError('Sitemap ist kein gültiges XML.');
+    const childSitemaps = [...doc.querySelectorAll('sitemap > loc')].map((e) => e.textContent.trim());
+    if (childSitemaps.length > 0 && depth < 2) {
+      for (const loc of childSitemaps.slice(0, MAX_SITEMAPS)) {
+        try {
+          await readSitemap(loc, depth + 1);
+        } catch {
+          // einzelne Sub-Sitemaps dürfen scheitern
+        }
+      }
+      return;
+    }
+    for (const loc of doc.querySelectorAll('url > loc')) {
+      try {
+        const parsed = new URL(loc.textContent.trim());
+        if (parsed.origin === origin) pages.add(parsed.href.split('#')[0]);
+      } catch {
+        // ungültige <loc> ignorieren
+      }
+      if (pages.size >= MAX_PAGES) return;
+    }
+  }
+
+  const sitemapUrls = [];
+  try {
+    const robots = await fetchWebText(`${origin}/robots.txt`);
+    for (const line of robots.split('\n')) {
+      const m = line.match(/^sitemap:\s*(\S+)/i);
+      if (m) sitemapUrls.push(m[1]);
+    }
+  } catch {
+    // robots.txt ist optional
+  }
+  if (sitemapUrls.length === 0) sitemapUrls.push(`${origin}/sitemap.xml`);
+
+  let anyOk = false;
+  let lastErr = null;
+  for (const sm of sitemapUrls.slice(0, 10)) {
+    try {
+      await readSitemap(sm, 0);
+      anyOk = true;
+      break;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  if (!anyOk) {
+    throw new AppError(
+      `Keine Sitemap erreichbar (${lastErr ? lastErr.message : 'unbekannter Fehler'}). ` +
+        'Viele Server erlauben Cross-Origin-Zugriff (CORS) nicht – ohne Sitemap kann der Browser die Seite nicht direkt lesen.',
+    );
+  }
+
+  // Zusatz: interne Links der Startseite einsammeln (nur wenn CORS es erlaubt).
+  try {
+    const html = await fetchWebText(`${origin}/`);
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    for (const a of doc.querySelectorAll('a[href]')) {
+      try {
+        const u = new URL(a.getAttribute('href'), origin);
+        if (u.origin === origin && u.pathname !== '/') pages.add(u.href.split('#')[0]);
+      } catch {
+        // ungültige hrefs ignorieren
+      }
+      if (pages.size >= MAX_PAGES) break;
+    }
+  } catch {
+    // optional – Sitemap allein reicht
+  }
+
+  if (pages.size === 0) throw new AppError('Sitemap gefunden, aber keine Seiten-URLs enthalten.');
+  return [...pages];
 }
 
 /** Lädt den kompletten Dateibaum: GET /repos/{owner}/{repo}/git/trees/HEAD?recursive=1 */

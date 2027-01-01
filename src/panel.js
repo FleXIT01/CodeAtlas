@@ -44,13 +44,15 @@ export class Panel {
     handle.addEventListener('pointercancel', finish);
   }
 
-  /** Zeigt die Details zu einem Datei-Knoten an. */
+  /** Zeigt die Details zu einem Knoten an. ctx: {kind:'repo',owner,repo} oder {kind:'web',origin,host}. */
   show(node, ctx) {
     const lang = languageOfFile(node.name);
     const color = (lang && LINGUIST_COLORS[lang]) || '#8b949e';
     const isReadme = README_RE.test(node.name);
-    // Vorschau für jede Textdatei (nicht nur README), sofern klein genug.
-    const canPreview = isTextFile(node.name) && node.size <= MAX_PREVIEW_BYTES;
+    const isWeb = ctx && ctx.kind === 'web';
+    const fullUrl = isWeb ? `${ctx.origin}/${node.path}` : null;
+    // Vorschau: im Web-Modus immer versuchen (Quelltext), sonst nur für Textdateien <= 256 kB.
+    const canPreview = isWeb || (isTextFile(node.name) && node.size <= MAX_PREVIEW_BYTES);
 
     this.content.innerHTML = `
       <h2 class="panel-title">
@@ -58,14 +60,15 @@ export class Panel {
         ${escapeHtml(node.name)}
       </h2>
       <dl class="detail-list">
+        ${isWeb ? `<div><dt>URL</dt><dd class="mono">${escapeHtml(fullUrl)}</dd></div>` : ''}
         <div><dt>Pfad</dt><dd class="mono">${escapeHtml(node.path)}</dd></div>
-        <div><dt>Typ</dt><dd>Datei</dd></div>
-        <div><dt>Größe</dt><dd>${formatBytes(node.size)}</dd></div>
+        <div><dt>Typ</dt><dd>${isWeb ? 'Webseite' : 'Datei'}</dd></div>
+        ${node.size == null ? '' : `<div><dt>Größe</dt><dd>${formatBytes(node.size)}</dd></div>`}
         <div><dt>Sprache</dt><dd>${lang ? escapeHtml(lang) : 'unbekannt'}</dd></div>
       </dl>
       ${
         canPreview
-          ? `<h3 class="preview-title" id="preview-title">Vorschau (erste ${PREVIEW_LINES} Zeilen)</h3>
+          ? `<h3 class="preview-title" id="preview-title">${isWeb ? 'Quelltext' : isReadme ? 'README-' : ''}Vorschau (erste ${PREVIEW_LINES} Zeilen)</h3>
              <pre id="file-preview" class="preview mono">Lade Inhalt…</pre>`
           : ''
       }
@@ -74,20 +77,21 @@ export class Panel {
     this.aside.hidden = false;
     requestAnimationFrame(() => this.aside.classList.add('open'));
 
-    if (canPreview) this._loadPreview(node, ctx, isReadme);
+    if (canPreview) this._loadPreview(node, ctx, isReadme, isWeb);
   }
 
-  async _loadPreview(node, ctx, isReadme) {
+  async _loadPreview(node, ctx, isReadme, isWeb) {
     const pre = this.content.querySelector('#file-preview');
     const title = this.content.querySelector('#preview-title');
     if (!pre || !ctx) return;
     try {
-      const text = await this.fetchText(ctx.owner, ctx.repo, node.path);
+      const text = await this.fetchText(ctx, node.path);
       const allLines = String(text).split('\n');
       const lines = allLines.slice(0, PREVIEW_LINES);
       pre.textContent = lines.join('\n') + (allLines.length > PREVIEW_LINES ? '\n…' : '');
       if (title) {
-        title.textContent = `${isReadme ? 'README-' : ''}Vorschau: erste ${PREVIEW_LINES} von ${allLines.length} Zeilen`;
+        const label = isWeb ? 'Quelltext' : isReadme ? 'README-Vorschau' : 'Vorschau';
+        title.textContent = `${label}: erste ${PREVIEW_LINES} von ${allLines.length} Zeilen`;
       }
     } catch (err) {
       pre.textContent = `Vorschau nicht verfügbar: ${err.message || err}`;

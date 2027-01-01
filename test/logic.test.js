@@ -2,8 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { parseRepoInput, parseLocationHash, AppError } from '../src/api.js';
-import { buildTree, countFiles } from '../src/tree.js';
+import { parseRepoInput, parseLocationHash, parseWebTarget, AppError } from '../src/api.js';
+import { buildTree, buildWebTree, countFiles } from '../src/tree.js';
 import { languageOfFile, colorOfFile, isTextFile } from '../src/linguist.js';
 import { formatBytes, escapeHtml, estimateLines } from '../src/format.js';
 
@@ -60,14 +60,45 @@ test('escapeHtml escaped HTML-Sonderzeichen', () => {
   assert.equal(escapeHtml('<a href="x">&\''), '&lt;a href=&quot;x&quot;&gt;&amp;&#39;');
 });
 
-test('parseLocationHash parst Repo- und Datei-Hash', () => {
-  assert.deepEqual(parseLocationHash('#github.com/vitejs/vite'), { ownerRepo: 'vitejs/vite', path: null });
+test('parseLocationHash parst Repo- und Web-Hashes', () => {
+  assert.deepEqual(parseLocationHash('#github.com/vitejs/vite'), {
+    kind: 'repo',
+    ownerRepo: 'vitejs/vite',
+    path: null,
+  });
   assert.deepEqual(parseLocationHash('#github.com/vitejs/vite@src/main.js'), {
+    kind: 'repo',
     ownerRepo: 'vitejs/vite',
     path: 'src/main.js',
   });
-  assert.equal(parseLocationHash('#etwas-anderes'), null);
+  assert.deepEqual(parseLocationHash('#nodejs.org/en/about'), {
+    kind: 'web',
+    target: 'nodejs.org/en/about',
+  });
+  assert.equal(parseLocationHash('#etwas-anderes?x'), null);
   assert.equal(parseLocationHash(''), null);
+});
+
+test('parseWebTarget akzeptiert Hosts mit/ ohne Schema und lehnt Ungültiges ab', () => {
+  assert.equal(parseWebTarget('nodejs.org').href, 'https://nodejs.org/');
+  assert.equal(parseWebTarget('https://example.com/docs/').href, 'https://example.com/docs');
+  assert.throws(() => parseWebTarget(''), AppError);
+  assert.throws(() => parseWebTarget('kein host'), AppError);
+  assert.throws(() => parseWebTarget('ftp://example.com'), AppError);
+});
+
+test('buildWebTree baut aus Seiten-URLs einen Pfadbaum', () => {
+  const root = buildWebTree('example.com', [
+    'https://example.com/',
+    'https://example.com/docs/guide.html',
+    'https://example.com/docs/api.html',
+    'https://example.com/about',
+    'https://other.com/extern', // Fremd-Origin wird vom Aufrufer gefiltert; hier ignorieren wir nicht
+  ]);
+  assert.equal(root.name, 'example.com');
+  const docs = root.children.find((c) => c.name === 'docs');
+  assert.equal(docs.fileCount, 2);
+  assert.equal(docs.children[0].size, null); // Webseiten haben keine Dateigröße
 });
 
 test('isTextFile erkennt Text- und Binärdateien', () => {

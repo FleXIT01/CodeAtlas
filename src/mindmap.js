@@ -233,7 +233,8 @@ export class MindMap {
         const label = el('text', { x: 14, y: 4 });
         label.appendChild(document.createTextNode(truncate(node.name, LABEL_MAX)));
         const meta = el('tspan', { class: 'meta' });
-        meta.textContent = `  · ${formatBytes(node.size)}`;
+        // Größe nur anzeigen, wenn bekannt (bei Webseiten unbekannt -> null).
+        meta.textContent = node.size == null ? '' : `  · ${formatBytes(node.size)}`;
         label.appendChild(meta);
         g.appendChild(label);
       }

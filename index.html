@@ -26,7 +26,7 @@
       <input
         id="repo-input"
         type="text"
-        placeholder="https://github.com/user/repo"
+        placeholder="https://github.com/user/repo  oder  https://example.com"
         spellcheck="false"
         autocomplete="off"
         aria-label="GitHub-Repository-URL"
@@ -80,13 +80,14 @@
 
     <div id="empty-state" class="empty-state">
       <div class="empty-card">
-        <h2>Repository als Mindmap</h2>
-        <p>Füge oben eine GitHub-URL ein, z.&nbsp;B. <code>https://github.com/vitejs/vite</code></p>
+        <h2>Repository oder Webseite als Mindmap</h2>
+        <p>Füge oben eine GitHub-URL ein (z.&nbsp;B. <code>https://github.com/vitejs/vite</code>)
+        oder eine beliebige Webseite (z.&nbsp;B. <code>https://nodejs.org</code>) – die Struktur kommt aus deren <code>sitemap.xml</code>.</p>
         <div class="examples">
           <span class="muted">Beispiele:</span>
           <button type="button" class="chip example-chip" data-repo="vitejs/vite">vitejs/vite</button>
           <button type="button" class="chip example-chip" data-repo="facebook/react">facebook/react</button>
-          <button type="button" class="chip example-chip" data-repo="torvalds/linux">torvalds/linux</button>
+          <button type="button" class="chip example-chip" data-web="nodejs.org">nodejs.org 🌐</button>
         </div>
         <p class="muted">100&nbsp;% regelbasiert – kein KI/LLM im Einsatz.</p>
       </div>

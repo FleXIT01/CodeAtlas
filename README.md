@@ -4,8 +4,10 @@ CodeAtlas visualisiert **jedes öffentliche GitHub-Repository als interaktive Mi
 
 ## Features
 
-- **Eingabe:** GitHub-URL (z. B. `https://github.com/vitejs/vite`), `git@github.com:user/repo.git` oder `user/repo` einfügen → `owner/repo` wird geparst und der Baum über `GET /repos/{owner}/{repo}/git/trees/HEAD?recursive=1` geladen.
-- **Mindmap:** Wurzel = Repo-Name, Äste = Ordner, Blätter = Dateien. Klick auf einen Ordner klappt ihn ein/aus.
+- **Zwei Modi:** GitHub-Repositories **und** normale Webseiten.
+  - **GitHub-Modus:** URL (z. B. `https://github.com/vitejs/vite`), `git@github.com:user/repo.git` oder `user/repo` → Baum über `GET /repos/{owner}/{repo}/git/trees/HEAD?recursive=1`.
+  - **Website-Modus:** beliebige URL (z. B. `https://nodejs.org`) → Seitenstruktur **deterministisch aus `robots.txt` / `sitemap.xml`** (rekursive Sitemap-Indizes, plus interne Links der Startseite, falls CORS es erlaubt). Host = Wurzel, Pfad-Segmente = Ordner, Seiten = Blätter. Hinweis: Ohne CORS-Freigabe des Servers kann der Browser die Seite nicht direkt lesen – die App meldet das freundlich.
+- **Mindmap:** Wurzel = Repo/Host, Äste = Ordner, Blätter = Dateien/Seiten. Klick klappt Ordner ein/aus.
 - **Farbcodierung** der Dateien nach Sprache mit den GitHub-Linguist-Farben (`.js` gelb, `.py` blau, `.md`, `.json` …).
 - **Größenkodierung:** Ordner-Dreieck und Datei-Punkte wachsen logarithmisch mit (aggregierter) Größe – große Brocken sind sofort sichtbar.
 - **Fokus-Modus:** Doppelklick auf einen Ordner (oder Taste `f` auf ausgewähltem Ordner) zeigt nur dessen Teilbaum als neue Wurzel; Klick auf den Repo-Namen in der Breadcrumb oder `Esc` kehrt zurück.
@@ -13,12 +15,12 @@ CodeAtlas visualisiert **jedes öffentliche GitHub-Repository als interaktive Mi
 - **Zoom & Pan:** Mausrad-Zoom, Drag zum Verschieben; auf Touch-Geräten Tippen zum Aufklappen und Pinch zum Zoomen.
 - **Suche/Filter:** hebt passende Dateien/Ordner hervor und klappt deren Elternordner automatisch auf; **Enter** springt zyklisch zum nächsten Treffer.
 - **Große Repos:** ab ~150 Dateien startet die Ansicht mit eingeklappten Unterordnern; **Minimap** (unten rechts) zeigt den Gesamtbaum mit Viewport-Rechteck – Klick/Drag springt direkt zur Stelle; **„Alle auf“ / „Alle zu“** in der Toolbar; **Breadcrumb** oben zeigt den Pfad des ausgewählten Knotens und erlaubt Zurückspringen per Klick.
-- **Seitenpanel:** Klick auf eine Datei zeigt Pfad, Größe, Sprache, Zeilenzahl und – bei Textdateien – die ersten ~30 Zeilen.
+- **Seitenpanel:** Klick auf eine Datei/Seite zeigt Pfad, URL (Web-Modus), Größe, Sprache, Zeilenzahl und – bei Text – die ersten ~30 Zeilen.
 - **Sprach-Statistikbalken** über `GET /repos/{owner}/{repo}/languages` – **klickbar**: hebt nur Dateien der gewählten Sprache in der Mindmap hervor.
 - **Zeilen-Schätzung** in der Toolbar (≈ Zeilen aller Textdateien); exakte Zeilenzahl je Datei in der Vorschau.
 - **Sortierung** nach Name oder Größe (Toolbar).
 - **Verlauf** zuletzt geöffneter Repos als Autovervollständigung im Eingabefeld (localStorage).
-- **Deep-Links auf Dateien:** `#github.com/user/repo@src/main.js` – „Link kopieren“ hängt die ausgewählte Datei an.
+- **Deep-Links:** `#github.com/user/repo@src/main.js` (Repo) bzw. `#nodejs.org/en/about@en/docs/... (Web) – „Link kopieren“ hängt die ausgewählte Datei/Seite an.
 - **PWA:** installierbar auf dem Homescreen (Manifest + Service Worker, App-Shell offline verfügbar).
 - **Vorschau für alle Textdateien** (erste 30 Zeilen, ≤ 256 kB), nicht nur README.
 - **Teilbare Links:** „Link kopieren“ kodiert das Repo im Hash, z. B. `#github.com/user/repo` – beim Öffnen wird die Mindmap automatisch geladen.

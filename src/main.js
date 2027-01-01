@@ -4,14 +4,17 @@ import {
   AppError,
   parseRepoInput,
   parseLocationHash,
+  parseWebTarget,
   fetchRepoTree,
   fetchLanguages,
   fetchFileText,
+  fetchSitePages,
+  fetchWebText,
   initGithubToken,
   setGithubToken,
   hasGithubToken,
 } from './api.js';
-import { buildTree } from './tree.js';
+import { buildTree, buildWebTree } from './tree.js';
 import { MindMap } from './mindmap.js';
 import { Panel } from './panel.js';
 import { colorOfLanguage, isTextFile } from './linguist.js';
@@ -77,10 +80,13 @@ const els = {
 const cache = new Map();
 const CACHE_TTL_MS = 5 * 60 * 1000;
 
-let currentCtx = null; // { owner, repo } des aktuell geladenen Repos
+let currentCtx = null; // { kind:'repo', owner, repo } oder { kind:'web', origin, host }
 
 const panel = new Panel($('panel'), $('panel-content'), $('panel-close'), {
-  fetchText: fetchFileText,
+  fetchText: (ctx, path) =>
+    ctx && ctx.kind === 'web'
+      ? fetchWebText(`${ctx.origin}/${path}`)
+      : fetchFileText(ctx.owner, ctx.repo, path),
   handleEl: $('panel-handle'),
 });
 
@@ -88,8 +94,8 @@ const mindmap = new MindMap(els.svg, {
   onFileClick: (node) => {
     mindmap.select(node.path);
     panel.show(node, currentCtx);
-    // Deep-Link auf die Datei im Hash aktualisieren (teilbar).
-    if (currentCtx) updateHash(`${currentCtx.owner}/${currentCtx.repo}`, node.path);
+    // Deep-Link auf die ausgewählte Datei/Seite im Hash aktualisieren (teilbar).
+    updateHashForCurrent(node.path);
   },
   onBackgroundClick: () => panel.hide(),
   onSelect: (node) => renderBreadcrumb(node),
@@ -132,6 +138,29 @@ function renderBreadcrumb(node) {
 }
 
 // --- Laden ---------------------------------------------------------------
+
+// Erkennt, ob die Eingabe ein GitHub-Repo (URL/Kurzform) oder eine Webseite ist.
+function detectInput(raw) {
+  const s = String(raw || '').trim();
+  const firstSeg = s.split('/')[0];
+  const looksLikeHost =
+    /^[a-z][a-z0-9+.-]*:\/\//i.test(s) || firstSeg.includes('.') || firstSeg.includes(':');
+  if (looksLikeHost && !/github\.com/i.test(s)) return { type: 'web', value: s };
+  return { type: 'repo', value: s };
+}
+
+function loadSource(rawInput, focusPath = null) {
+  const det = detectInput(rawInput);
+  if (det.type === 'repo') return loadRepo(det.value, focusPath);
+  let url;
+  try {
+    url = parseWebTarget(det.value);
+  } catch (err) {
+    showError(err.message);
+    return;
+  }
+  return loadWebsite(url, focusPath);
+}
 
 async function loadRepo(rawInput, focusPath = null) {
   let owner;
@@ -185,7 +214,7 @@ function countTextBytes(node) {
 }
 
 function applyData({ root, languages, truncated }, owner, repo, focusPath = null) {
-  currentCtx = { owner, repo };
+  currentCtx = { kind: 'repo', owner, repo };
   els.emptyState.hidden = true;
   els.toolbar.hidden = false;
   els.truncateNote.hidden = !truncated;
@@ -196,7 +225,49 @@ function applyData({ root, languages, truncated }, owner, repo, focusPath = null
   els.repoStats.textContent = `${root.fileCount} Dateien · ${formatBytes(root.totalSize)} · ≈ ${estimateLines(countTextBytes(root))} Zeilen`;
   mindmap.setData(root);
   renderLangBar(languages);
-  addToHistory(`${owner}/${repo}`);
+  addToHistory(`https://github.com/${owner}/${repo}`);
+  if (focusPath && mindmap.byPath.has(focusPath)) mindmap.focusNode(focusPath);
+}
+
+// --- Website-Modus: normale Webseiten als Mindmap (via sitemap.xml) -----------
+
+async function loadWebsite(url, focusPath = null) {
+  const key = `web:${url.host}${url.pathname}`;
+  updateHashWeb(url, focusPath);
+
+  const cached = cache.get(key.toLowerCase());
+  if (cached && Date.now() - cached.at < CACHE_TTL_MS) {
+    applyWebData(cached, url, focusPath);
+    return;
+  }
+
+  setLoading(true);
+  try {
+    const pages = await fetchSitePages(url);
+    const root = buildWebTree(url.host, pages);
+    const entry = { root, pagesCount: pages.length, at: Date.now() };
+    cache.set(key.toLowerCase(), entry);
+    applyWebData(entry, url, focusPath);
+  } catch (err) {
+    showError(err instanceof AppError ? err.message : `Unbekannter Fehler: ${err.message}`);
+  } finally {
+    setLoading(false);
+  }
+}
+
+function applyWebData({ root, pagesCount }, url, focusPath = null) {
+  currentCtx = { kind: 'web', origin: url.origin, host: url.host };
+  els.emptyState.hidden = true;
+  els.toolbar.hidden = false;
+  els.truncateNote.hidden = true;
+  els.langBarWrap.hidden = true; // Sprachbalken nur im Repo-Modus
+  els.copyLinkBtn.hidden = false;
+  els.exportSvg.hidden = false;
+  els.exportPng.hidden = false;
+  els.input.value = url.href;
+  els.repoStats.textContent = `${pagesCount} Seiten`;
+  mindmap.setData(root);
+  addToHistory(url.href);
   if (focusPath && mindmap.byPath.has(focusPath)) mindmap.focusNode(focusPath);
 }
 
@@ -261,11 +332,28 @@ function showError(message) {
   }, 8000);
 }
 
-// --- Hash-Links (#github.com/user/repo oder #github.com/user/repo@pfad) ------
+// --- Hash-Links (#github.com/user/repo[@pfad] oder #example.com/pfad[@seite]) --
 
 function updateHash(ownerRepo, path = null) {
   const hash = `#github.com/${ownerRepo}${path ? `@${encodeURIComponent(path)}` : ''}`;
   if (location.hash !== hash) history.replaceState(null, '', hash);
+}
+
+// Website-Hash: #host/pfad (ohne Schema), optional @seiten-pfad für Deep-Links.
+function updateHashWeb(url, path = null) {
+  const base = `${url.host}${url.pathname === '/' ? '' : url.pathname}`;
+  const hash = `#${base}${path ? `@${encodeURIComponent(path)}` : ''}`;
+  if (location.hash !== hash) history.replaceState(null, '', hash);
+}
+
+// Aktualisiert den Hash passend zur aktuellen Quelle (Repo oder Website).
+function updateHashForCurrent(path = null) {
+  if (!currentCtx) return;
+  if (currentCtx.kind === 'web') {
+    updateHashWeb(new URL(`${currentCtx.origin}/`), path);
+  } else {
+    updateHash(`${currentCtx.owner}/${currentCtx.repo}`, path);
+  }
 }
 
 function repoFromHash() {
@@ -298,18 +386,22 @@ function renderHistoryDatalist() {
   els.historyList.textContent = '';
   for (const item of loadHistoryList()) {
     const opt = document.createElement('option');
-    opt.value = `https://github.com/${item}`;
+    opt.value = item; // kompletter Eintrag (https://github.com/... oder https://host/...)
     els.historyList.appendChild(opt);
   }
 }
 
 async function copyShareLink() {
   if (!currentCtx) return;
-  // Ausgewählte Datei mit in den Link aufnehmen (Deep-Link).
+  // Ausgewählte Datei/Seite mit in den Link aufnehmen (Deep-Link).
   const sel = mindmap.getSelectedPath();
   const selNode = sel ? mindmap.byPath.get(sel) : null;
   const suffix = selNode && selNode.type === 'blob' ? `@${encodeURIComponent(sel)}` : '';
-  const url = `${location.origin}${location.pathname}#github.com/${currentCtx.owner}/${currentCtx.repo}${suffix}`;
+  const base =
+    currentCtx.kind === 'web'
+      ? `#${currentCtx.host}${sel ? '' : ''}`
+      : `#github.com/${currentCtx.owner}/${currentCtx.repo}`;
+  const url = `${location.origin}${location.pathname}${base}${suffix}`;
   try {
     await navigator.clipboard.writeText(url);
   } catch {
@@ -333,7 +425,7 @@ async function copyShareLink() {
 els.form.addEventListener('submit', (e) => {
   e.preventDefault();
   panel.hide();
-  loadRepo(els.input.value);
+  loadSource(els.input.value);
   els.input.blur();
 });
 
@@ -363,10 +455,10 @@ els.collapseAll.addEventListener('click', () => mindmap.collapseAll());
 els.sortMode.addEventListener('change', () => mindmap.setSortMode(els.sortMode.value));
 els.copyLinkBtn.addEventListener('click', copyShareLink);
 
-// Beispiel-Chips im Empty State befüllen das Eingabefeld und laden direkt.
+// Beispiel-Chips im Empty State laden direkt (Repo- oder Web-Chips).
 document.querySelectorAll('.example-chip').forEach((chip) => {
   chip.addEventListener('click', () => {
-    loadRepo(chip.dataset.repo);
+    loadSource(chip.dataset.repo || chip.dataset.web);
   });
 });
 
@@ -442,15 +534,25 @@ window.addEventListener('keydown', (e) => {
 
 window.addEventListener('hashchange', () => {
   const fromHash = repoFromHash();
-  if (fromHash) loadRepo(fromHash.ownerRepo, fromHash.path);
+  if (!fromHash) return;
+  if (fromHash.kind === 'web') {
+    loadSource(fromHash.target, fromHash.path || null);
+  } else {
+    loadRepo(fromHash.ownerRepo, fromHash.path);
+  }
 });
 
-// Beim Start: geteilte Links (#github.com/user/repo[@pfad]) direkt laden.
+// Beim Start: geteilte Links direkt laden (#github.com/user/repo[@pfad] oder #host/pfad).
 renderHistoryDatalist();
 const initial = repoFromHash();
 if (initial) {
-  els.input.value = `https://github.com/${initial.ownerRepo}`;
-  loadRepo(initial.ownerRepo, initial.path);
+  if (initial.kind === 'web') {
+    els.input.value = `https://${initial.target}`;
+    loadSource(initial.target, initial.path);
+  } else {
+    els.input.value = `https://github.com/${initial.ownerRepo}`;
+    loadRepo(initial.ownerRepo, initial.path);
+  }
 }
 
 // --- PWA: Service Worker registrieren (nur im Produktions-Build) ------------
