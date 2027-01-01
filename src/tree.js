@@ -94,7 +94,7 @@ export function buildWebTree(host, pageUrls) {
     for (let i = 1; i < segs.length; i += 1) dirs.add(segs.slice(0, i).join('/'));
   }
   for (const d of dirs) {
-    if (!filePaths.has(d)) items.push({ path: d, type: 'tree' });
+    if (!filePaths.has(d)) items.unshift({ path: d, type: 'tree' }); // Ordner zuerst: buildTree erwartet Parents vor Kindern
   }
   const root = buildTree(items);
   root.name = host;
